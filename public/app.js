@@ -7,6 +7,11 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const CHUNK = 64 * 1024, BLOCK = 1024 * 1024, HIGH_WATER = 8 * 1024 * 1024, LOW_WATER = 1024 * 1024;
 const HISTORY_MAX = 60;
 
+/* ================= Appli native (Android) ================= */
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
+if (NATIVE) document.documentElement.classList.add("native");
+
 /* ================= Stockage local ================= */
 const ls = {
   get(k, d) { try { const v = localStorage.getItem("ps-" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -92,6 +97,7 @@ applyTheme();
 let wakeLock = null, activeTransfers = 0;
 async function busy(delta) {
   activeTransfers = Math.max(0, activeTransfers + delta);
+  if (NATIVE) nat().then((n) => n.P.keepAlive({ active: activeTransfers > 0, text: activeTransfers > 1 ? `${activeTransfers} transferts en cours` : "Transfert en cours" })).catch(() => {});
   try {
     if (activeTransfers > 0 && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
     if (activeTransfers === 0 && wakeLock) { await wakeLock.release(); wakeLock = null; }
@@ -439,12 +445,23 @@ async function convertImage(f, toJpeg, optimize) {
   convCache.set(f, { ...(cached || {}), [ck]: out });
   return out;
 }
-async function prepareFiles(files, peer) {
+const videoCache = new WeakMap();
+async function prepareFiles(files, peer, ui) {
   const toJpeg = settings.heic !== false && !APPLE.includes(peer.device);
   const optimize = !!settings.optimize;
-  if (!optimize && !(toJpeg && files.some(isHeic))) return files;
+  const vids = NATIVE && settings.compressVideo && files.some((f) => f.type.startsWith("video/") && f.size > 8e6);
+  if (!optimize && !vids && !(toJpeg && files.some(isHeic))) return files;
   const out = [];
-  for (const f of files) out.push(await convertImage(f, toJpeg, optimize).catch(() => f));
+  for (const f of files) {
+    if (vids && f.type.startsWith("video/") && f.size > 8e6) {
+      try {
+        let c = videoCache.get(f);
+        if (!c) { c = (await nat()).compressVideo(f, 720, (t) => ui && ui.state(t)); videoCache.set(f, c); }
+        const v = await c; out.push(v.size < f.size ? v : f); continue;
+      } catch (e) { videoCache.delete(f); toast("Compression impossible, envoi de l'original"); out.push(f); continue; }
+    }
+    out.push(await convertImage(f, toJpeg, optimize).catch(() => f));
+  }
   return out;
 }
 
@@ -464,7 +481,7 @@ async function sendFiles(peerId, files) {
   }));
   busy(1);
   try {
-    const prepared = await prepareFiles(files, peer);
+    const prepared = await prepareFiles(files, peer, ui);
     if (prepared !== files && prepared.some((f, i) => f !== files[i])) ui.relabel(prepared);
     files = prepared;
     for (let attempt = 0; ; attempt++) {
@@ -591,6 +608,7 @@ async function copy(text) {
 
 /* ================= Notifications ================= */
 async function notify(title, body) {
+  if (NATIVE) { if (document.visibilityState !== "visible") nat().then((n) => n.P.notify({ title, body })).catch(() => {}); return; }
   if (document.visibilityState === "visible" || !settings.notif || !("Notification" in window) || Notification.permission !== "granted") return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
@@ -763,9 +781,17 @@ function renderReceivedHead() {
   $("#recvCount").textContent = received.length ? `(${received.length})` : "";
   $("#btnSaveAll").classList.toggle("hidden", !received.some((e) => e.file));
 }
-const canShareFiles = (files) => { try { return !!(navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
-async function shareFiles(files) { try { await navigator.share({ files }); } catch (e) { if (e.name !== "AbortError") toast("Partage impossible"); } }
-function download(file, url) {
+const canShareFiles = (files) => { if (NATIVE) return true; try { return !!(navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
+async function shareFiles(files) {
+  if (NATIVE) { try { await (await nat()).shareNative(files); } catch (e) { toast("Partage impossible : " + e.message); } return; }
+  try { await navigator.share({ files }); } catch (e) { if (e.name !== "AbortError") toast("Partage impossible"); }
+}
+async function download(file, url) {
+  if (NATIVE) {
+    try { toast("Enregistrement…", 1500); await (await nat()).saveToDownloads(file); toast("Enregistré dans Téléchargements › Passalis ✓"); }
+    catch (e) { toast("Échec de l'enregistrement : " + e.message); }
+    return;
+  }
   const a = document.createElement("a");
   a.href = url || URL.createObjectURL(file); a.download = file.name.split("/").pop(); a.rel = "noopener";
   document.body.append(a); a.click(); a.remove();
@@ -787,8 +813,8 @@ $("#dlgView").addEventListener("close", () => { $("#viewBody").innerHTML = ""; }
 $("#btnSaveAll").onclick = async () => {
   const files = received.filter((e) => e.file).map((e) => e.file);
   if (!files.length) return;
-  if (canShareFiles(files) && matchMedia("(hover:none)").matches) return shareFiles(files);
-  for (const e of received.filter((x) => x.file)) { download(e.file, e.url); await new Promise((r) => setTimeout(r, 350)); }
+  if (canShareFiles(files) && matchMedia("(hover:none)").matches && !NATIVE) return shareFiles(files);
+  for (const e of received.filter((x) => x.file)) { await download(e.file, e.url); await new Promise((r) => setTimeout(r, 350)); }
 };
 $("#btnClear").onclick = async () => {
   if (!confirm("Effacer tous les éléments reçus de cet appareil ?")) return;
@@ -840,9 +866,11 @@ function openSendSheet() {
   else if (target && target.queue) { $("#sendAv").innerHTML = deviceIcon(target.device); $("#sendName").textContent = target.name; $("#sendSub").textContent = "Hors ligne · livré à sa prochaine connexion"; }
   else if (p) { $("#sendAv").innerHTML = deviceIcon(p.device); $("#sendName").textContent = p.name; $("#sendSub").textContent = DEVICE_LABEL[p.device] || ""; }
   $("#optToggle").checked = !!settings.optimize;
+  $("#vidToggle").checked = !!settings.compressVideo;
   $("#sheetSend").showModal();
 }
 $("#optToggle").addEventListener("change", (e) => { settings.optimize = e.target.checked; ls.set("settings", settings); });
+$("#vidToggle").addEventListener("change", (e) => { settings.compressVideo = e.target.checked; ls.set("settings", settings); });
 $("#sheetSend").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b) return; $("#sheetSend").close(); doAction(b.dataset.act); });
 let linkMode = false;
 function doAction(act) {
@@ -978,7 +1006,7 @@ async function queueSend(files, text, tgt) {
   const ctl = new AbortController();
   busy(1);
   try {
-    const prepared = await prepareFiles(files, { device: tgt.device });
+    const prepared = await prepareFiles(files, { device: tgt.device }, ui);
     ui.start(0);
     await (await drops()).upload(prepared, text, { token: auth.token, kind: "queue", target: tgt.queue, ttlHours: 168, vault, fromName: me.name, fromUid: me.uid, signal: ctl.signal, onProgress: (x, t) => ui.progress(x, t) });
     ui.done("Déposé — livré à sa prochaine connexion");
@@ -1079,6 +1107,17 @@ document.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])];
   const text = e.clipboardData?.getData("text");
   if (files.length) setPending({ files }); else if (text) setPending({ text });
+});
+async function loadNativeShare(share) {
+  if (!share) return;
+  const n = await nat();
+  const files = [];
+  for (const f of share.files || []) { try { files.push(await n.fileFromPath(f.path, f.name, f.type)); } catch {} }
+  if (files.length) setPending({ files }); else if (share.text) setPending({ text: share.text });
+}
+if (NATIVE) nat().then((n) => {
+  n.P.getShared().then((r) => loadNativeShare(r.share)).catch(() => {});
+  n.P.addListener("shared", (d) => { n.P.getShared().catch(() => {}); loadNativeShare(d); });
 });
 async function loadShared() {
   const qs = new URLSearchParams(location.search);
@@ -1214,15 +1253,16 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt 
 const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 function openSettings() {
   $("#setName").value = me.name; $("#setTheme").value = settings.theme;
-  $("#setNotif").checked = settings.notif && "Notification" in window && Notification.permission === "granted";
-  $("#setNotif").disabled = !("Notification" in window);
+  $("#setNotif").checked = NATIVE ? !!settings.notif : settings.notif && "Notification" in window && Notification.permission === "granted";
+  $("#setNotif").disabled = !NATIVE && !("Notification" in window);
   $("#setHistory").checked = settings.history;
   $("#setHeic").checked = settings.heic !== false;
   $("#setClip").checked = !!settings.clipSync; $("#setClip").closest(".row").classList.toggle("hidden", !auth);
   renderTrusted(); renderAccount();
   const ib = $("#installBox");
-  if (isStandalone()) ib.classList.add("hidden");
+  if (isStandalone() || NATIVE) ib.classList.add("hidden");
   else if (installEvt) { ib.innerHTML = `<span>Installer Passalis comme une appli</span><button class="mini" id="btnInstall" style="width:auto;padding:0 14px">Installer</button>`; ib.classList.remove("hidden"); $("#btnInstall").onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; ib.classList.add("hidden"); }; }
+  else if (me.device === "android" || me.device === "tablette") { ib.innerHTML = `<span>Appli Android : transferts écran éteint, menu Partager, vidéos compressées</span><a class="mini" href="/passalis.apk" style="width:auto;padding:8px 14px;border-radius:11px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600">Télécharger</a>`; ib.classList.remove("hidden"); }
   else if (/iphone|ipad/.test(me.device)) { ib.innerHTML = `<span>Pour l'installer : bouton <b>Partager</b> de Safari → <b>Sur l'écran d'accueil</b>.</span>`; ib.classList.remove("hidden"); }
   else ib.classList.add("hidden");
   $("#dlgSettings").showModal();
@@ -1235,6 +1275,7 @@ $("#trustedList").addEventListener("click", (e) => { const u = e.target.dataset.
 $("#btnSettings").onclick = openSettings;
 $("#meNode").onclick = openSettings;
 $("#setNotif").addEventListener("change", async (e) => {
+  if (NATIVE) { if (e.target.checked) { const r = await (await nat()).P.requestNotifications().catch(() => ({ granted: false })); if (!r.granted) { e.target.checked = false; toast("Notifications refusées"); } } return; }
   if (e.target.checked && Notification.permission !== "granted") {
     const p = await Notification.requestPermission();
     if (p !== "granted") { e.target.checked = false; toast("Notifications refusées par le navigateur"); }

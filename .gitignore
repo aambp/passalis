@@ -1,3 +1,9 @@
 node_modules/
 .wrangler/
 .dev.vars
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/passalis-release.keystore
+*.keystore

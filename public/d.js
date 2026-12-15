@@ -1,4 +1,5 @@
 import { info, manifest, downloadFile, linkKey, fromB64u } from "/lib/drops.js";
+import { isNative, saveToDownloads, shareNative } from "/lib/native.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -47,7 +48,7 @@ async function get(i, save) {
     const { file } = await downloadFile(id, key, i, f, (d, t) => { bar.style.width = (d / t) * 100 + "%"; st.textContent = `${fmtSize(d)} / ${fmtSize(t)}`; }, "link");
     got.set(i, file);
     st.textContent = fmtSize(f.size) + " · prêt ✓"; row.classList.add("done");
-    const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+    const canShare = isNative || (navigator.canShare && navigator.canShare({ files: [file] }));
     row.querySelector(".btns").innerHTML = `${canShare ? `<button class="ghost mini sh" title="Partager / Photos">${ICON_SH}</button>` : ""}<button class="mini dl" title="Enregistrer">${ICON_DL}</button>`;
     if (save) saveFile(file);
     return file;
@@ -57,10 +58,12 @@ async function get(i, save) {
   }
 }
 function saveFile(file) {
+  if (isNative) { saveToDownloads(file).then(() => toastMsg("Enregistré dans Téléchargements › Passalis ✓"), (e) => toastMsg("Échec : " + e.message)); return; }
   const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name.split("/").pop();
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-async function share(i) { try { await navigator.share({ files: [got.get(i)] }); } catch {} }
+async function share(i) { if (isNative) return shareNative([got.get(i)]).catch(() => {}); try { await navigator.share({ files: [got.get(i)] }); } catch {} }
+function toastMsg(m) { const t = document.createElement("div"); t.className = "toast"; t.textContent = m; $("#toasts").append(t); setTimeout(() => t.remove(), 3500); }
 $("#btnAll").onclick = async () => {
   $("#allBox").classList.add("hidden");
   const files = [];

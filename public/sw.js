@@ -1,5 +1,5 @@
-const VERSION = "passalis-v5";
-const SHELL = ["/", "/style.css", "/app.js", "/vendor/qrcode.js", "/lib/opfs.js", "/lib/opfs-worker.js", "/lib/drops.js", "/logo.svg", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
+const VERSION = "passalis-v6";
+const SHELL = ["/", "/style.css", "/app.js", "/vendor/qrcode.js", "/lib/opfs.js", "/lib/opfs-worker.js", "/lib/drops.js", "/lib/native.js", "/logo.svg", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -28,7 +28,7 @@ self.addEventListener("fetch", (e) => {
     })());
     return;
   }
-  if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
+  if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.endsWith(".apk") || url.pathname.startsWith("/d/")) return;
   // Réseau d'abord (toujours à jour), cache en secours hors ligne
   e.respondWith(
     fetch(e.request).then((res) => {

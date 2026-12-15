@@ -192,3 +192,7 @@ button.pill{border:0;cursor:pointer;font-family:inherit}
 .panel-actions{display:flex;gap:2px}
 .panel-head h3{white-space:nowrap}
 .panel-actions .text-btn{white-space:nowrap}
+
+.native-only{display:none!important}
+.native .native-only{display:flex!important}
+.native .desktop-only{display:none}

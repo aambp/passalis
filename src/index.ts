@@ -89,6 +89,15 @@ export default {
       return Response.json({ iceServers: stun, turn: false, reason: "upstream" }, { headers: noStore });
     }
 
+    // Liens Android vérifiés : les liens passalis.amn-conseil.fr s'ouvrent dans l'appli
+    if (url.pathname === "/.well-known/assetlinks.json") {
+      return Response.json([{
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: { namespace: "android_app", package_name: "fr.amnconseil.passalis",
+          sha256_cert_fingerprints: ["E6:8D:9E:54:14:92:8F:1A:AC:AA:7B:CA:FA:02:7B:F1:D5:24:64:5B:8A:15:B4:98:B4:00:6B:45:C3:8C:CE:64"] },
+      }]);
+    }
+
     // Partage reçu sans service worker actif : on renvoie simplement vers l'appli
     if (url.pathname === "/share-target") return Response.redirect(url.origin + "/", 303);
 
