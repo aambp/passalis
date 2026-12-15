@@ -68,6 +68,11 @@
     <div id="mine" class="mine"></div>
   </section>
 
+  <section id="msgsWrap" class="panel hidden">
+    <div class="panel-head"><h3>Mes messages secrets</h3><div class="panel-actions"><button id="btnNewSecret" class="text-btn">+ Nouveau</button></div></div>
+    <div id="msgs"></div>
+  </section>
+
   <section id="transfersWrap" class="panel hidden">
     <div class="panel-head"><h3>Transferts</h3></div>
     <div id="transfers"></div>
@@ -209,31 +214,86 @@
 <!-- QR secret : création -->
 <dialog id="dlgSecret" class="sheet">
   <div class="grab"></div>
-  <h2>QR code secret</h2>
-  <p class="muted small">Le message est chiffré dans le QR lui-même : aucun serveur ne le voit. À imprimer sur une carte, glisser dans un cadeau, envoyer en image…</p>
-  <div class="themes" id="secTheme">
-    <button type="button" data-th="voeux" class="on">✨<span>Vœux</span></button>
-    <button type="button" data-th="anniv">🎂<span>Anniversaire</span></button>
-    <button type="button" data-th="amour">💌<span>Mot doux</span></button>
-    <button type="button" data-th="merci">🙏<span>Merci</span></button>
-    <button type="button" data-th="surprise">🎁<span>Surprise</span></button>
-    <button type="button" data-th="secret">🔐<span>Secret</span></button>
+  <h2>Messages & QR secrets</h2>
+  <div class="tabs scroll" id="secTabs">
+    <button type="button" data-tab="msg" class="on">✉️ Message</button>
+    <button type="button" data-tab="card">📖 Carte collective</button>
+    <button type="button" data-tab="advent">🎄 Calendrier</button>
+    <button type="button" data-tab="hunt">🗺️ Chasse au trésor</button>
+    <button type="button" data-tab="wifi">📶 Wi-Fi</button>
   </div>
-  <label class="field"><span>Message</span><textarea id="secText" rows="4" maxlength="1200" placeholder="Bonne année ! Que 2027 t'apporte…"></textarea><small class="muted" id="secCount"></small></label>
-  <label class="field"><span>Signé <small class="muted">(facultatif)</small></span><input id="secFrom" maxlength="40"></label>
-  <label class="field"><span>Mot de passe <small class="muted">(facultatif — sans lui, quiconque scanne peut lire)</small></span><input id="secPw" type="text" autocomplete="off" autocapitalize="off" maxlength="60" placeholder="Aucun"></label>
-  <label class="field" id="secHintRow"><span>Indice pour le mot de passe <small class="muted">(visible)</small></span><input id="secHint" maxlength="100" placeholder="Ex. : la ville de notre rencontre"></label>
-  <label class="field"><span>Ne s'ouvre qu'à partir du <small class="muted">(facultatif)</small></span><input id="secOpen" type="datetime-local"></label>
-  <div class="actions"><button type="button" class="ghost" data-close>Annuler</button><button id="secGo">Créer le QR</button></div>
+
+  <div class="tab" data-pane="msg">
+    <div class="themes" id="secTheme">
+      <button type="button" data-th="voeux" class="on">✨<span>Vœux</span></button>
+      <button type="button" data-th="anniv">🎂<span>Anniversaire</span></button>
+      <button type="button" data-th="amour">💌<span>Mot doux</span></button>
+      <button type="button" data-th="merci">🙏<span>Merci</span></button>
+      <button type="button" data-th="surprise">🎁<span>Surprise</span></button>
+      <button type="button" data-th="secret">🔐<span>Secret</span></button>
+    </div>
+    <label class="field"><span>Message</span><textarea id="secText" rows="4" maxlength="5000" placeholder="Bonne année ! Que 2027 t'apporte…"></textarea><small class="muted" id="secCount"></small></label>
+    <div class="field"><span>Pièce jointe <small class="muted">(photo, vocal ou vidéo — 30 Mo max)</small></span>
+      <div class="attach"><button type="button" class="ghost" id="secRec">🎙️ Enregistrer un vocal</button><label class="ghost filebtn">📎 Choisir<input id="secFile" type="file" accept="image/*,video/*,audio/*" hidden></label></div>
+      <small class="muted" id="secFileInfo"></small></div>
+    <label class="field"><span>Signé <small class="muted">(facultatif)</small></span><input id="secFrom" maxlength="40"></label>
+    <label class="field"><span>Mot de passe <small class="muted">(facultatif)</small></span><input id="secPw" type="text" autocomplete="off" autocapitalize="off" maxlength="60" placeholder="Aucun"></label>
+    <label class="field" id="secHintRow"><span>Indice pour le mot de passe <small class="muted">(visible)</small></span><input id="secHint" maxlength="100" placeholder="Ex. : la ville de notre rencontre"></label>
+    <label class="field"><span>Ne s'ouvre qu'à partir du <small class="muted">(facultatif)</small></span><input id="secOpen" type="datetime-local"></label>
+    <label class="field"><span>Nombre d'ouvertures</span><select id="secReads"><option value="0">Illimité</option><option value="1">1 seule — autodestruction après lecture 🔥</option><option value="3">3</option><option value="10">10</option></select></label>
+    <label class="row"><span>Accusé de lecture <small class="muted">(tu sais quand il est ouvert)</small></span><input type="checkbox" id="secReceipt" class="switch" checked></label>
+    <label class="row"><span>Autoriser une réponse chiffrée</span><input type="checkbox" id="secReply" class="switch"></label>
+    <p class="muted small" id="secMode"></p>
+  </div>
+
+  <div class="tab hidden" data-pane="card">
+    <p class="muted small">Plusieurs personnes ajoutent chacune leur mot (texte, photo, vocal, vidéo) via un lien ; le destinataire découvre tout d'un coup avec son QR.</p>
+    <label class="field"><span>Titre</span><input id="cardTitle" maxlength="100" placeholder="Pour le départ de Marie 💐"></label>
+    <label class="field"><span>Révélation au destinataire <small class="muted">(facultatif, verrouillé jusque-là)</small></span><input id="cardOpen" type="datetime-local"></label>
+    <label class="field"><span>Ton mot <small class="muted">(facultatif, tu pourras aussi l'ajouter ensuite)</small></span><textarea id="cardText" rows="3" maxlength="3000"></textarea></label>
+  </div>
+
+  <div class="tab hidden" data-pane="advent">
+    <p class="muted small">Un seul QR ; chaque jour une nouvelle case se débloque (vraiment verrouillée jusqu'à sa date).</p>
+    <div class="grid2"><label class="field"><span>Premier jour</span><input id="advStart" type="date"></label><label class="field"><span>Heure d'ouverture</span><input id="advHour" type="time" value="08:00"></label></div>
+    <label class="field"><span>Nombre de jours</span><input id="advDays" type="number" min="2" max="31" value="7"></label>
+    <label class="field"><span>Titre</span><input id="advTitle" maxlength="100" placeholder="7 jours avant ton anniversaire 🎉"></label>
+    <div id="advList"></div>
+  </div>
+
+  <div class="tab hidden" data-pane="hunt">
+    <p class="muted small">Une carte QR par étape, à cacher. Chaque étape donne une consigne ; pour ouvrir la suivante il faut répondre à son énigme. Aucun serveur : tout est dans les QR.</p>
+    <div id="huntList"></div>
+    <button type="button" class="ghost wide" id="huntAdd">+ Ajouter une étape</button>
+  </div>
+
+  <div class="tab hidden" data-pane="wifi">
+    <p class="muted small">Les invités scannent avec l'appareil photo et se connectent directement (format standard, non chiffré).</p>
+    <label class="field"><span>Nom du réseau</span><input id="wifiSsid" maxlength="64"></label>
+    <label class="field"><span>Mot de passe</span><input id="wifiPw" maxlength="64"></label>
+    <div class="grid2"><label class="field"><span>Sécurité</span><select id="wifiSec"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">Aucune</option></select></label>
+    <label class="row" style="margin-top:28px"><span>Réseau masqué</span><input type="checkbox" id="wifiHidden" class="switch"></label></div>
+    <label class="row"><span>Afficher le mot de passe sur la carte</span><input type="checkbox" id="wifiShow" class="switch" checked></label>
+  </div>
+
+  <div class="actions"><button type="button" class="ghost" data-close>Annuler</button><button id="secGo">Créer</button></div>
 </dialog>
 
 <!-- QR secret : résultat -->
 <dialog id="dlgSecretOut" class="sheet">
   <div class="grab"></div>
-  <h2>Ton QR secret est prêt ✓</h2>
-  <img id="secCard" class="seccard" alt="Carte avec QR code">
+  <h2 id="secOutTitle">Ton QR secret est prêt ✓</h2>
+  <div id="secCards" class="seccards"></div>
   <p class="muted small" id="secInfo"></p>
-  <div class="actions"><button id="secCopy" class="ghost">Copier le lien</button><button id="secShare" class="ghost">Partager</button><button id="secSave">Enregistrer l'image</button></div>
+  <div class="actions wrap"><button id="secCopy" class="ghost">Copier le lien</button><button id="secShare" class="ghost">Partager</button><button id="secSave">Enregistrer</button></div>
+</dialog>
+
+<!-- Réponses / suivi d'un message -->
+<dialog id="dlgMsgInfo" class="sheet">
+  <div class="grab"></div>
+  <h2 id="miTitle"></h2>
+  <div id="miBody"></div>
+  <div class="actions wrap"><button id="miDelete" class="ghost">Supprimer</button><button id="miQr" class="ghost">Revoir le QR</button><button data-close>Fermer</button></div>
 </dialog>
 
 <!-- Réglages -->

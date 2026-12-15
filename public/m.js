@@ -11,7 +11,7 @@ function applyTheme(h) {
   document.documentElement.style.setProperty("--b", T.bg[1]);
   document.documentElement.style.setProperty("--acc", T.accent);
   $("#emoji").textContent = T.emoji;
-  $("#title").textContent = T.title;
+  $("#title").textContent = h.step ? `${T.title} · ${h.step}` : T.title;
   $("#seal").textContent = T.emoji;
 }
 
@@ -30,7 +30,8 @@ function countdown(openAt) {
 function next() {
   if (sealed.needsPassword) {
     show("#pwBox");
-    $("#hint").textContent = sealed.header.hint ? "🔒 Indice : " + sealed.header.hint : "🔒 Ce message est protégé par un mot de passe.";
+    $("#hint").textContent = sealed.header.hint ? (sealed.header.step ? "❓ Énigme : " : "🔒 Indice : ") + sealed.header.hint : "🔒 Ce message est protégé par un mot de passe.";
+    if (sealed.header.step) $("#pw").placeholder = "Ta réponse";
     setTimeout(() => $("#pw").focus(), 100);
   } else showEnvelope();
 }

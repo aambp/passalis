@@ -963,46 +963,259 @@ function showLink(url, expires, hasPw, id) {
   $("#dlgLink").showModal();
 }
 
-/* ================= QR codes secrets (message chiffré dans le QR) ================= */
-let secTheme = "voeux", secBlob = null, secUrl = "";
+/* ================= Messages & QR secrets ================= */
+let secTab = "msg", secTheme = "voeux", secOut = null; // secOut = { files:[File], url, info }
 let secP = null; const sec = () => (secP ??= import("/lib/secretqr.js"));
-function openSecret() {
+let smP = null; const sm = () => (smP ??= import("/lib/smsg.js"));
+let secAttach = null, recorder = null, recChunks = [];
+let myMsgs = ls.get("mymsgs", []); // [{id, owner, k1, k2, pw, kind, theme, title, url, contribUrl, created, seen}]
+const saveMyMsgs = () => ls.set("mymsgs", myMsgs);
+
+function openSecret(tab) {
   if (!$("#secFrom").value) $("#secFrom").value = ls.get("secFrom", "");
-  updSecret(); $("#dlgSecret").showModal(); setTimeout(() => $("#secText").focus(), 60);
+  if (!$("#advStart").value) $("#advStart").value = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  setSecTab(tab || secTab); updSecret(); renderAdvList(); if (!$("#huntList").children.length) { addHuntStep(); addHuntStep(); }
+  $("#dlgSecret").showModal();
 }
+function setSecTab(t) {
+  secTab = t;
+  $$("#secTabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  $$("#dlgSecret .tab").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== t));
+  $("#secGo").textContent = { msg: "Créer le QR", card: "Créer la carte", advent: "Créer le calendrier", hunt: "Créer les cartes", wifi: "Créer le QR Wi-Fi" }[t];
+}
+$("#secTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) setSecTab(b.dataset.tab); });
+const serverMode = () => !!(secAttach || Number($("#secReads").value) || $("#secReceipt").checked || $("#secReply").checked);
 function updSecret() {
   const n = $("#secText").value.length;
-  $("#secCount").textContent = n > 600 ? `${n} / 1200 — au-delà de 600 caractères le QR devient dense : préfère un lien` : `${n} / 1200`;
+  $("#secCount").textContent = !serverMode() && n > 600 ? `${n} caractères : au-delà de 600 le QR devient dense` : `${n} / 5000`;
   $("#secHintRow").classList.toggle("hidden", !$("#secPw").value);
+  $("#secMode").textContent = serverMode()
+    ? "🔐 Contenu chiffré sur ton téléphone ; le serveur garde seulement une moitié de clé (il ne peut rien lire). La date d'ouverture est vraiment verrouillée."
+    : "📴 Sans accusé, réponse, pièce jointe ni limite d'ouverture : tout le message est dans le QR, aucun serveur n'est utilisé.";
 }
-$("#secText").addEventListener("input", updSecret);
-$("#secPw").addEventListener("input", updSecret);
+["#secText", "#secPw", "#secReads", "#secReceipt", "#secReply"].forEach((s) => $(s).addEventListener(s === "#secText" || s === "#secPw" ? "input" : "change", updSecret));
 $("#secTheme").addEventListener("click", (e) => {
   const b = e.target.closest("[data-th]"); if (!b) return;
   secTheme = b.dataset.th; $$("#secTheme button").forEach((x) => x.classList.toggle("on", x === b));
 });
+function setAttach(f) {
+  secAttach = f || null;
+  $("#secFileInfo").textContent = f ? `📎 ${f.name} · ${fmtSize(f.size)}  ` : "";
+  if (f) { const x = document.createElement("button"); x.className = "text-btn danger"; x.textContent = "Retirer"; x.type = "button"; x.onclick = () => setAttach(null); $("#secFileInfo").append(x); }
+  if (f && f.size > 30 * 1024 * 1024) { toast("30 Mo maximum"); setAttach(null); }
+  updSecret();
+}
+$("#secFile").addEventListener("change", (e) => setAttach(e.target.files[0]));
+$("#secRec").onclick = async () => {
+  const b = $("#secRec");
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+    recorder = new MediaRecorder(stream, type ? { mimeType: type } : {}); recChunks = [];
+    recorder.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const mt = recorder.mimeType || "audio/webm";
+      setAttach(new File(recChunks, `vocal.${mt.includes("mp4") ? "m4a" : "webm"}`, { type: mt.split(";")[0] }));
+      b.textContent = "🎙️ Réenregistrer"; b.classList.remove("rec"); clearInterval(b._t);
+    };
+    recorder.start(); b.classList.add("rec");
+    const t0 = Date.now(); b._t = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); b.textContent = `⏹ Arrêter (${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")})`; if (s >= 300) recorder.stop(); }, 500);
+  } catch { toast("Micro indisponible"); }
+};
+
+/* ---- Calendrier ---- */
+function renderAdvList() {
+  const n = Math.max(2, Math.min(31, Number($("#advDays").value) || 7));
+  const box = $("#advList"), cur = $$("textarea", box).map((t) => t.value);
+  box.innerHTML = Array.from({ length: n }, (_, i) => `<label class="field"><span>Jour ${i + 1}</span><textarea rows="2" maxlength="2000" placeholder="Surprise du jour ${i + 1}">${esc(cur[i] || "")}</textarea></label>`).join("");
+}
+$("#advDays").addEventListener("change", renderAdvList);
+
+/* ---- Chasse au trésor ---- */
+function addHuntStep() {
+  const box = $("#huntList"); const i = box.children.length;
+  const el = document.createElement("div"); el.className = "step";
+  el.innerHTML = `<b>Étape <span class="sn">${i + 1}</span></b>${i ? '<button type="button" class="text-btn danger rm">Retirer</button>' : ""}
+    <label class="field q"><span>Énigme pour ouvrir cette étape</span><input class="hq" maxlength="100" placeholder="Combien de marches mène au grenier ?"></label>
+    <label class="field q"><span>Réponse attendue <small class="muted">(majuscules et accents ignorés)</small></span><input class="ha" maxlength="60"></label>
+    <label class="field"><span>Contenu révélé</span><textarea class="hm" rows="2" maxlength="800" placeholder="${i ? "Bravo ! Le prochain indice est caché sous…" : "Bienvenue ! Le premier indice t'attend derrière le miroir."}"></textarea></label>`;
+  if (!i) el.querySelectorAll(".q").forEach((q) => q.remove());
+  const rm = el.querySelector(".rm"); if (rm) rm.onclick = () => { el.remove(); $$("#huntList .sn").forEach((s, k) => (s.textContent = k + 1)); };
+  box.append(el);
+}
+$("#huntAdd").onclick = () => { if ($("#huntList").children.length >= 20) return toast("20 étapes maximum"); addHuntStep(); };
+
+/* ---- Création ---- */
+const fileOf = (blob, name) => new File([blob], name, { type: "image/png" });
 $("#secGo").onclick = async () => {
-  const text = $("#secText").value.trim(); if (!text) return toast("Écris un message");
+  const btn = $("#secGo"), label = btn.textContent; btn.disabled = true; btn.textContent = "Chiffrement…";
+  try {
+    const q = await sec(); const from = $("#secFrom").value.trim(); ls.set("secFrom", from);
+    if (secTab === "msg") await createMsg(q, from);
+    else if (secTab === "card") await createCard(q, from);
+    else if (secTab === "advent") await createAdvent(q, from);
+    else if (secTab === "hunt") await createHunt(q);
+    else if (secTab === "wifi") await createWifi(q);
+  } catch (e) { toast(e.message || "Erreur"); }
+  finally { btn.disabled = false; btn.textContent = label; }
+};
+async function createMsg(q, from) {
+  const text = $("#secText").value.trim(); if (!text && !secAttach) throw new Error("Écris un message ou ajoute une pièce jointe");
   const password = $("#secPw").value, hint = password ? $("#secHint").value.trim() : "";
   const openAt = $("#secOpen").value ? new Date($("#secOpen").value).getTime() : 0;
-  const btn = $("#secGo"); btn.disabled = true; btn.textContent = "Chiffrement…";
+  let url, info = [];
+  if (serverMode()) {
+    const s = await sm();
+    const r = await s.create({ kind: "msg", theme: secTheme, hint, password, maxReads: Number($("#secReads").value), unlockAt: openAt, allowReply: $("#secReply").checked,
+      expiresDays: openAt ? 365 : 90, items: [{ obj: { t: text, f: from, m: secAttach ? { type: secAttach.type, name: secAttach.name } : undefined }, media: secAttach }] });
+    url = r.url;
+    myMsgs.unshift({ ...r, kind: "msg", theme: secTheme, title: text.slice(0, 60) || secAttach?.name || "Message", created: Date.now(), seen: 0 }); saveMyMsgs(); renderMsgs();
+    const reads = Number($("#secReads").value);
+    if (reads === 1) info.push("🔥 Lecture unique : détruit après ouverture.");
+    else if (reads) info.push(`👁️ ${reads} ouvertures maximum.`);
+    if ($("#secReceipt").checked) info.push("Tu seras prévenu à chaque ouverture (Mes messages secrets).");
+  } else {
+    url = await q.seal({ text, from, theme: secTheme, hint, openAt, password });
+    info.push("Rien n'est stocké en ligne : le QR est le message.");
+  }
+  if (password) info.unshift("Mot de passe à communiquer à part (ou via l'indice).");
+  if (openAt) info.push(`S'ouvre le ${new Date(openAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}.`);
+  const card = await q.cardBlob(url, secTheme, { hint, password: !!password, openAt });
+  setAttach(null); $("#secText").value = "";
+  showSecretOut("Ton QR secret est prêt ✓", [fileOf(card, `passalis-${secTheme}.png`)], url, info.join(" "));
+}
+async function createCard(q, from) {
+  const title = $("#cardTitle").value.trim() || "Une carte de nous tous";
+  const openAt = $("#cardOpen").value ? new Date($("#cardOpen").value).getTime() : 0;
+  const s = await sm(); const text = $("#cardText").value.trim();
+  const r = await s.create({ kind: "card", theme: "livre", title, unlockAt: openAt, contrib: true, expiresDays: 365, items: text ? [{ obj: { t: text, f: from } }] : [] });
+  myMsgs.unshift({ ...r, kind: "card", theme: "livre", title, created: Date.now(), seen: 0 }); saveMyMsgs(); renderMsgs();
+  const c1 = await q.cardBlob(r.contribUrl, "livre", { title: "Écris ton mot !", caption: title.slice(0, 40), lines: ["Pour les participants"] });
+  const c2 = await q.cardBlob(r.url, "livre", { title, openAt, lines: ["Pour le destinataire"] });
+  showSecretOut("Carte collective créée ✓", [fileOf(c1, "carte-participants.png"), fileOf(c2, "carte-destinataire.png")], r.contribUrl,
+    "1ʳᵉ image : à envoyer aux participants (ils ajoutent leur mot). 2ᵉ image : à remettre au destinataire" + (openAt ? ", verrouillée jusqu'au " + new Date(openAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "") + ". « Copier le lien » copie le lien des participants.", r.url);
+  $("#cardText").value = "";
+}
+async function createAdvent(q, from) {
+  const texts = $$("#advList textarea").map((t) => t.value.trim());
+  if (texts.some((t) => !t)) throw new Error("Remplis chaque jour");
+  const [hh, mm] = ($("#advHour").value || "08:00").split(":").map(Number);
+  const d0 = new Date($("#advStart").value + "T00:00"); d0.setHours(hh, mm, 0, 0);
+  const title = $("#advTitle").value.trim() || "Une surprise chaque jour";
+  const s = await sm();
+  const r = await s.create({ kind: "advent", theme: "avent", title, expiresDays: 400,
+    items: texts.map((t, i) => ({ obj: { t, f: from }, unlockAt: d0.getTime() + i * 864e5, ownKey: true })) });
+  myMsgs.unshift({ ...r, kind: "advent", theme: "avent", title, created: Date.now(), seen: 0 }); saveMyMsgs(); renderMsgs();
+  const card = await q.cardBlob(r.url, "avent", { title, lines: [`${texts.length} surprises, une par jour à partir du ${d0.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`] });
+  showSecretOut("Calendrier créé ✓", [fileOf(card, "calendrier.png")], r.url, "Chaque case reste verrouillée côté serveur jusqu'à son jour.");
+}
+async function createHunt(q) {
+  const steps = $$("#huntList .step").map((el) => ({ q: el.querySelector(".hq")?.value.trim() || "", a: el.querySelector(".ha")?.value.trim() || "", m: el.querySelector(".hm").value.trim() }));
+  if (steps.length < 2) throw new Error("Au moins 2 étapes");
+  steps.forEach((st, i) => { if (!st.m) throw new Error(`Étape ${i + 1} : contenu manquant`); if (i && (!st.q || !st.a)) throw new Error(`Étape ${i + 1} : énigme et réponse obligatoires`); });
+  const files = [];
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i], label = `Étape ${i + 1}/${steps.length}`;
+    const url = await q.seal({ text: st.m, theme: "chasse", hint: i ? st.q : "", password: i ? st.a : "", normalize: true, step: label });
+    files.push(fileOf(await q.cardBlob(url, "chasse", { title: i === steps.length - 1 ? "Le trésor final 💎" : label, hint: i ? st.q : "", password: !!i, caption: i ? "Résous l'énigme pour l'ouvrir" : "Scanne pour commencer !" }), `chasse-etape-${i + 1}.png`));
+  }
+  showSecretOut("Ta chasse au trésor est prête 🗺️", files, null, `${files.length} cartes à imprimer et cacher dans l'ordre. Rien n'est stocké en ligne. Enregistrer : toutes les cartes.`);
+}
+async function createWifi(q) {
+  const ssid = $("#wifiSsid").value.trim(); if (!ssid) throw new Error("Nom du réseau requis");
+  const e = (v) => v.replace(/([\;,:"])/g, "\\$1");
+  const secT = $("#wifiSec").value, pw = $("#wifiPw").value;
+  const data = `WIFI:T:${secT};S:${e(ssid)};${secT !== "nopass" ? `P:${e(pw)};` : ""}H:${$("#wifiHidden").checked};;`;
+  const lines = [`Réseau : ${ssid}`]; if ($("#wifiShow").checked && secT !== "nopass") lines.push(`Mot de passe : ${pw}`);
+  const card = await q.cardBlob(data, "wifi", { caption: "Scanne pour te connecter", lines });
+  showSecretOut("QR Wi-Fi prêt 📶", [fileOf(card, "wifi-invites.png")], null, "Sur iPhone et Android, l'appareil photo propose directement de rejoindre le réseau.");
+}
+function showSecretOut(title, files, url, info, url2) {
+  secOut = { files, url };
+  $("#secOutTitle").textContent = title;
+  $("#secCards").innerHTML = "";
+  files.forEach((f) => { const fig = document.createElement("figure"); fig.innerHTML = `<img alt=""><figcaption>${esc(f.name)}</figcaption>`; fig.querySelector("img").src = URL.createObjectURL(f); $("#secCards").append(fig); });
+  $("#secInfo").textContent = info || "";
+  $("#secCopy").classList.toggle("hidden", !url);
+  $("#secShare").classList.toggle("hidden", !NATIVE && !(navigator.canShare && navigator.canShare({ files })));
+  $("#secSave").textContent = files.length > 1 ? `Enregistrer les ${files.length} images` : "Enregistrer l'image";
+  if ($("#dlgSecret").open) $("#dlgSecret").close();
+  $("#dlgSecretOut").showModal();
+}
+$("#secSave").onclick = async () => { for (const f of secOut.files) { await download(f); await sleep(350); } };
+$("#secCopy").onclick = () => copy(secOut.url);
+$("#secShare").onclick = () => shareFiles(secOut.files);
+$("#btnNewSecret").onclick = () => openSecret();
+
+/* ---- Mes messages secrets : accusés de lecture, réponses, contributions ---- */
+const KIND = { msg: "✉️", card: "📖", advent: "🎄" };
+function evtLabel(e) { return { open: "👁️ Ouvert", reply: "💬 Réponse", contrib: "✍️ Nouveau mot", badpw: "⛔ Mauvais mot de passe" }[e.kind] || e.kind; }
+function renderMsgs() {
+  $("#msgsWrap").classList.toggle("hidden", !myMsgs.length);
+  $("#msgs").innerHTML = myMsgs.map((m) => {
+    const st = m.st;
+    let line = "En attente…";
+    if (st) {
+      const opens = st.events.filter((e) => e.kind === "open"), replies = st.events.filter((e) => e.kind === "reply").length, contribs = st.events.filter((e) => e.kind === "contrib").length;
+      if (st.burned) line = "🔥 Lu puis détruit";
+      else if (m.kind === "card") line = `${st.items} mot${st.items > 1 ? "s" : ""}${opens.length ? ` · ouverte ${opens.length}×` : ""}`;
+      else line = opens.length ? `👁️ Ouvert ${opens.length}× · ${fmtAgo(opens[0].at)}` : st.unlockAt > Date.now() ? "⏳ Verrouillé" : "Pas encore ouvert";
+      if (replies) line += ` · 💬 ${replies}`;
+      if (m.kind === "card" && contribs) line += "";
+    }
+    const fresh = st && st.events.length > (m.seen || 0);
+    return `<div class="item msgi" data-id="${m.id}"><span class="em">${KIND[m.kind] || "✉️"}</span><div class="info"><div class="t">${fresh ? '<span class="dot"></span>' : ""}${esc(m.title || "Message")}</div><div class="s">${esc(line)}</div></div></div>`;
+  }).join("");
+}
+$("#msgs").addEventListener("click", (e) => { const it = e.target.closest(".msgi"); if (it) openMsgInfo(it.dataset.id); });
+async function pollMsgs(notifyNew = true) {
+  if (!myMsgs.length || document.visibilityState !== "visible") return;
+  const s = await sm();
+  for (const m of myMsgs) {
+    try {
+      const st = await s.status(m.id, m.owner);
+      const before = m.st ? m.st.events.length : (m.seen || 0);
+      m.st = st;
+      if (notifyNew && st.events.length > before) {
+        const e = st.events[0];
+        toast(`${evtLabel(e)} : ${m.title || "message"}`); notify(`${evtLabel(e)} — ${m.title || "message secret"}`, `${e.device || ""} · ${new Date(e.at).toLocaleTimeString("fr-FR")}`);
+      }
+    } catch (e) { if (e.status === 404) m.gone = true; }
+  }
+  myMsgs = myMsgs.filter((m) => !m.gone); saveMyMsgs(); renderMsgs();
+}
+setInterval(() => pollMsgs(), 60000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pollMsgs(); });
+async function openMsgInfo(id) {
+  const m = myMsgs.find((x) => x.id === id); if (!m) return;
+  const s = await sm();
+  $("#miTitle").textContent = `${KIND[m.kind] || "✉️"} ${m.title || "Message"}`;
+  $("#miBody").innerHTML = "<p class='muted small'>Chargement…</p>";
+  $("#dlgMsgInfo").showModal();
   try {
-    const m = await sec();
-    ls.set("secFrom", $("#secFrom").value.trim());
-    secUrl = await m.seal({ text, from: $("#secFrom").value.trim(), theme: secTheme, hint, openAt, password });
-    secBlob = await m.cardBlob(secUrl, secTheme, { hint, password: !!password, openAt });
-    const img = $("#secCard"); if (img.src) URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(secBlob);
-    $("#secInfo").textContent = (password ? "Protégé par mot de passe : communique-le à part (ou via l'indice). " : "Sans mot de passe : quiconque scanne le QR peut lire le message. ") +
-      (openAt ? `S'ouvre le ${new Date(openAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}. ` : "") + "Rien n'est stocké en ligne : le QR est le message.";
-    $("#secShare").classList.toggle("hidden", !NATIVE && !(navigator.canShare && navigator.canShare({ files: [new File([secBlob], "qr.png", { type: "image/png" })] })));
-    $("#dlgSecret").close(); $("#dlgSecretOut").showModal();
-  } catch (e) { toast(e.message || "Erreur"); }
-  finally { btn.disabled = false; btn.textContent = "Créer le QR"; }
-};
-const secFile = () => new File([secBlob], `passalis-${secTheme}-${Date.now()}.png`, { type: "image/png" });
-$("#secSave").onclick = () => download(secFile());
-$("#secCopy").onclick = () => copy(secUrl);
-$("#secShare").onclick = () => shareFiles([secFile()]);
+    const st = (m.st = await s.status(m.id, m.owner)); m.seen = st.events.length; saveMyMsgs(); renderMsgs();
+    const ctx = { id: m.id, k1: s.fromB64u(m.k1), k2: s.fromB64u(m.k2), pw: s.fromB64u(m.pw || "") };
+    const rows = [];
+    for (const e of st.events) {
+      let extra = "";
+      if (e.kind === "reply" && e.ct) { try { extra = `<div class="rt">${esc(await s.openReply(ctx, e.ct))}</div>`; } catch { extra = `<div class="rt">(illisible)</div>`; } }
+      rows.push(`<div class="evt"><div><b>${evtLabel(e)}</b>${e.device ? ` · ${esc(e.device)}` : ""}${extra}</div><span class="muted small">${new Date(e.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span></div>`);
+    }
+    const head = [`Créé le ${new Date(m.created).toLocaleDateString("fr-FR")}`, st.maxReads ? `${st.reads}/${st.maxReads} ouvertures` : `${st.reads} ouverture(s)`, st.burned ? "🔥 détruit" : "", st.unlockAt > Date.now() ? `verrouillé jusqu'au ${new Date(st.unlockAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` : ""].filter(Boolean).join(" · ");
+    $("#miBody").innerHTML = `<p class="muted small">${esc(head)}</p>${m.contribUrl ? `<p class="small"><a href="${m.contribUrl}" target="_blank" rel="noopener">✍️ Ajouter un mot à la carte</a></p>` : ""}${rows.join("") || "<p class='muted small'>Aucune activité pour l'instant.</p>"}`;
+  } catch (e) { $("#miBody").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  $("#miDelete").onclick = async () => { if (!confirm("Supprimer ce message ? Il ne pourra plus être ouvert.")) return; try { await s.remove(m.id, m.owner); } catch {} myMsgs = myMsgs.filter((x) => x.id !== id); saveMyMsgs(); renderMsgs(); $("#dlgMsgInfo").close(); toast("Message supprimé"); };
+  $("#miQr").onclick = async () => {
+    const q = await sec(); $("#dlgMsgInfo").close();
+    if (m.kind === "card") {
+      const c1 = await q.cardBlob(m.contribUrl, "livre", { title: "Écris ton mot !", caption: (m.title || "").slice(0, 40), lines: ["Pour les participants"] });
+      const c2 = await q.cardBlob(m.url, "livre", { title: m.title, lines: ["Pour le destinataire"] });
+      showSecretOut(m.title, [fileOf(c1, "carte-participants.png"), fileOf(c2, "carte-destinataire.png")], m.contribUrl, "");
+    } else showSecretOut(m.title || "Message", [fileOf(await q.cardBlob(m.url, m.theme, { title: m.kind === "advent" ? m.title : undefined }), `passalis-${m.theme}.png`)], m.url, "");
+  };
+}
 
 /* ================= Mes appareils (compte) ================= */
 let myDevices = ls.get("myDevices", []); // [{uid, name, device, last_seen}]
@@ -1363,6 +1576,7 @@ if (myCode) joinRoom(myCode);
 if (new URLSearchParams(location.search).has("qr")) { history.replaceState(null, "", "/"); openSecret(); }
 if (new URLSearchParams(location.search).has("pair")) { history.replaceState(null, "", "/"); $("#btnPair").click(); }
 loadHistory().then(loadShared).then(pollInbox);
+renderMsgs(); pollMsgs(false);
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
 
 window.__passalis = { me, allPeers, sendFiles, sendText, conns, received };

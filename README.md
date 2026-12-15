@@ -21,6 +21,8 @@ PWA + WebRTC (P2P chiffré DTLS) ; le Worker Cloudflare ne sert qu'à la mise en
 - **Liens de téléchargement** chiffrés de bout en bout (AES-256-GCM, clé dans le fragment `#`), expiration 1 h à 7 j, mot de passe optionnel, page `/d/<id>` sans compte ni appli.
 - **Mes appareils** (compte) : liste des appareils, envoi aux appareils hors ligne via une file d'attente chiffrée (clé de coffre dérivée du mot de passe, jamais envoyée), presse-papiers partagé.
 - **Groupes permanents** (famille, équipe) via lien d'invitation.
+- **Messages secrets serveur** (`/s/<id>`) : lecture unique / N lectures (autodestruction), vraie capsule temporelle (moitié de clé retenue par le serveur), accusés de lecture, réponse chiffrée, pièces jointes (photo, vocal enregistré dans l'appli, vidéo), cartes collectives (lien participants + QR destinataire), calendriers à surprises (une case par jour), suivi dans « Mes messages secrets ». Clé = HKDF(k1 du lien ‖ k2 serveur ‖ mot de passe) : le serveur ne peut rien lire.
+- **Chasse au trésor** (cartes QR chaînées par énigmes, sans serveur) et **QR Wi-Fi invités**.
 - **QR codes secrets** : message chiffré (AES-256-GCM) contenu dans le QR lui-même, sans serveur ; thèmes (vœux, anniversaire, mot doux, merci, surprise, secret), mot de passe + indice, date d'ouverture, carte PNG à imprimer/partager, page `/m` avec enveloppe animée.
 
 ## Stack

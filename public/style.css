@@ -202,3 +202,26 @@ button.pill{border:0;cursor:pointer;font-family:inherit}
 .themes button span{font-size:.75rem;font-weight:600}
 .themes button.on{border-color:var(--teal);box-shadow:0 0 0 3px var(--glow)}
 .seccard{display:block;width:100%;max-width:320px;margin:8px auto;border-radius:18px;box-shadow:var(--shadow)}
+
+.tabs.scroll{overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+.tabs.scroll::-webkit-scrollbar{display:none}
+.tabs.scroll button{flex:none;white-space:nowrap;padding:.55em .9em}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.attach{display:flex;gap:8px;flex-wrap:wrap}
+.attach .ghost{font-size:.88rem;padding:.55em .9em}
+.filebtn{display:inline-flex;align-items:center;border-radius:14px;cursor:pointer;font-weight:500;background:var(--card);border:1px solid var(--line)}
+.attach .rec{background:var(--danger);color:#fff;border:0}
+.step{background:var(--bg2);border-radius:16px;padding:10px 12px;margin:10px 0}
+.step b{font-size:.9rem}
+.step .field{margin:8px 0}
+.step .rm{float:right}
+.seccards{display:flex;gap:10px;overflow-x:auto;padding:4px 2px;scroll-snap-type:x mandatory}
+.seccards figure{margin:0;flex:none;width:min(78vw,300px);scroll-snap-align:center;text-align:center}
+.seccards img{width:100%;border-radius:16px;box-shadow:var(--shadow)}
+.seccards figcaption{font-size:.8rem;color:var(--muted);margin-top:4px}
+.actions.wrap{flex-wrap:wrap}
+.msgi .em{font-size:1.5rem;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--bg2);flex:none}
+.msgi .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:4px}
+.evt{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:.88rem}
+.evt:first-child{border-top:0}
+.evt .rt{background:var(--bg2);border-radius:12px;padding:8px 10px;margin-top:4px;white-space:pre-wrap;word-break:break-word}

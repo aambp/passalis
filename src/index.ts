@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { handleAuth, userFromRequest } from "./auth";
 import { handleDrops, purgeExpired, touchDevice } from "./drops";
+import { handleMsgs, purgeMsgs } from "./msgs";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -65,6 +66,9 @@ export default {
 
     if (url.pathname.startsWith("/api/auth/")) return handleAuth(req, env, url.pathname);
     if (/^\/api\/(drops|inbox|devices)(\/|$)/.test(url.pathname)) return handleDrops(req, env, url);
+    if (/^\/api\/msg(\/|$)/.test(url.pathname)) return handleMsgs(req, env, url);
+    // Page de lecture d'un message secret « serveur »
+    if (/^\/s\/[a-z0-9]{20}$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL("/s", url), req));
     // Page de téléchargement d'un lien
     if (/^\/d\/[a-z0-9]{20}$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL("/d", url), req));
 
@@ -107,6 +111,7 @@ export default {
 
   async scheduled(_c: ScheduledController, env: Env) {
     await purgeExpired(env);
+    await purgeMsgs(env);
   },
 } satisfies ExportedHandler<Env>;
 

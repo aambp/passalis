@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Un message pour toi — Passalis</title>
+<meta name="robots" content="noindex">
+<meta property="og:title" content="Tu as reçu un message secret 🔐">
+<meta property="og:image" content="/icon-512.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/msg.css">
+</head>
+<body>
+<canvas id="fx"></canvas>
+<div class="wrap">
+  <div class="emoji" id="emoji">🔐</div>
+  <h1 id="title">Un message pour toi</h1>
+  <p class="sub" id="sub">Chiffré de bout en bout. Il ne s'ouvre que sur ton écran.</p>
+  <div id="countBox" class="hidden"><div>Verrouillé jusqu'au bon moment. Ouverture dans</div><div class="count" id="count"></div></div>
+  <div id="pwBox" class="hidden">
+    <div class="hint" id="hint"></div>
+    <form id="pwForm"><input id="pw" type="password" placeholder="Mot de passe" autocomplete="off" autocapitalize="off" enterkeyhint="go"><button>Ouvrir</button></form>
+    <div class="err" id="err"></div>
+  </div>
+  <div id="burnBox" class="hidden"><div class="warn" id="burnTxt"></div><button class="big" id="burnGo">Ouvrir le message</button></div>
+  <div id="envBox" class="hidden">
+    <div class="env" id="env"><div class="back"></div><div class="flap"></div><div class="seal" id="seal">✉️</div></div>
+    <div class="tap">Touche l'enveloppe pour l'ouvrir</div>
+  </div>
+  <div id="out"></div>
+  <div id="replyBox" class="replybox hidden"><textarea id="replyText" maxlength="2000" placeholder="Ta réponse (chiffrée, seul l'expéditeur pourra la lire)"></textarea><div class="row"><button id="replyGo">Répondre</button></div></div>
+  <div id="contribBox" class="contrib hidden">
+    <b id="cTitle"></b>
+    <label>Ton prénom<input id="cName" maxlength="40"></label>
+    <label>Ton mot<textarea id="cText" rows="4" maxlength="3000"></textarea></label>
+    <label>Photo, vocal ou vidéo <small>(facultatif, 30 Mo max)</small><input id="cFile" type="file" accept="image/*,video/*,audio/*"></label>
+    <button class="go" id="cGo">Ajouter mon mot</button>
+    <div class="err" id="cErr" style="color:#c0392b"></div>
+  </div>
+  <div id="actions" class="actions hidden"><a href="/?qr=1">Créer mon message secret</a></div>
+  <div class="err" id="fatal"></div>
+  <div class="foot">Créé avec <a href="/">Passalis</a> · chiffré de bout en bout</div>
+</div>
+<script src="/s.js" type="module"></script>
+</body>
+</html>
