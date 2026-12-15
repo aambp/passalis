@@ -116,7 +116,9 @@ function leaveRoom(room) {
 }
 function connectRoom(room) {
   const r = rooms.get(room); if (!r) return;
+  if (room === "account" && !auth) return leaveRoom(room);
   const q = new URLSearchParams({ room, id: me.id, uid: me.uid, name: me.name, device: me.device });
+  if (room === "account") q.set("token", auth.token);
   const ws = new WebSocket(`${wsBase}?${q}`);
   r.ws = ws;
   ws.onopen = () => { r.retry = 0; updateStatus(); clearInterval(r.ping); r.ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25000); };
@@ -172,7 +174,7 @@ function setAuth(a, expired) {
   for (const c of [...conns.values()]) if (!c.dc || c.dc.readyState !== "open") c.destroy();
   if (expired) toast("Session expirée : reconnecte-toi pour utiliser le relais");
   updateRelayPill(); renderAccount();
-  if (a) iceServers();
+  if (a) { iceServers(); joinRoom("account"); } else leaveRoom("account");
 }
 function updateRelayPill() {
   const on = !!auth && (!iceCache || iceCache.turn);
@@ -745,7 +747,7 @@ addEventListener("drop", (e) => {
 /* ================= Appairage ================= */
 let myCode = sessionStorage.getItem("ps-code");
 const genCode = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
-const codeRooms = () => [...rooms.keys()].filter((r) => r !== "local");
+const codeRooms = () => [...rooms.keys()].filter((r) => /^\d{6}$/.test(r));
 $("#btnPair").onclick = () => {
   if (!myCode) { myCode = genCode(); sessionStorage.setItem("ps-code", myCode); }
   joinRoom(myCode);
@@ -885,6 +887,14 @@ navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "sh
 renderMe(); renderPeers(); updateStatus(); updateRelayPill();
 if (auth) fetch("/api/auth/me", { headers: authHeaders() }).then((r) => { if (r.status === 401) setAuth(null, true); }).catch(() => {});
 joinRoom("local");
+if (auth) joinRoom("account");
+// L'IP publique peut être en IPv4 sur un appareil et en IPv6 sur l'autre : on rejoint aussi les deux familles
+(async () => {
+  const get = (u) => Promise.race([fetch(u, { cache: "no-store" }).then((r) => r.text()), new Promise((_, rej) => setTimeout(rej, 4000))]).then((t) => t.trim()).catch(() => null);
+  const [v4, v6] = await Promise.all([get("https://api.ipify.org"), get("https://api6.ipify.org")]);
+  if (v4 && /^\d{1,3}(\.\d{1,3}){3}$/.test(v4)) joinRoom("net:" + v4);
+  if (v6 && v6.includes(":") && /^[0-9a-f:]+$/i.test(v6)) joinRoom("net:" + v6);
+})();
 const qc = new URLSearchParams(location.search).get("c");
 if (qc && /^\d{6}$/.test(qc)) { joinRoom(qc); history.replaceState(null, "", "/"); toast(`Appairage avec le code ${qc}…`); }
 if (myCode) joinRoom(myCode);

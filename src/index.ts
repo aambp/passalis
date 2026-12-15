@@ -10,19 +10,26 @@ export interface Env {
   DB: D1Database;
 }
 
-type Peer = { id: string; uid: string; name: string; device: string };
+type Peer = { id: string; uid: string; name: string; device: string; slot?: string };
 
 const ID_RE = /^[a-zA-Z0-9_-]{4,40}$/;
 const CODE_RE = /^\d{6}$/;
 
+function ipKey(ip: string): string | null {
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return "ip4:" + ip;
+  if (/^[0-9a-f:]{2,39}$/i.test(ip) && ip.includes(":")) {
+    // préfixe /64 (le réseau local), en développant les "::"
+    let parts = ip.toLowerCase().split("::");
+    const head = parts[0] ? parts[0].split(":") : [];
+    const tail = parts[1] ? parts[1].split(":") : [];
+    const full = parts.length === 2 ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head;
+    return "ip6:" + full.slice(0, 4).map((h) => h.replace(/^0+(?=.)/, "")).join(":");
+  }
+  return null;
+}
 /** Salle "locale" : même IP publique (IPv4) ou même préfixe /64 (IPv6). */
 function localRoomKey(req: Request): string {
-  const ip = req.headers.get("CF-Connecting-IP") || "0.0.0.0";
-  if (ip.includes(":")) {
-    const parts = ip.split(":");
-    return "ip6:" + parts.slice(0, 4).join(":");
-  }
-  return "ip4:" + ip;
+  return ipKey(req.headers.get("CF-Connecting-IP") || "") || "ip4:0.0.0.0";
 }
 
 export default {
@@ -34,10 +41,19 @@ export default {
       const room = url.searchParams.get("room") || "local";
       const id = url.searchParams.get("id") || "";
       if (!ID_RE.test(id)) return new Response("id invalide", { status: 400 });
-      let key: string;
+      let key: string | null = null;
       if (room === "local") key = localRoomKey(req);
       else if (CODE_RE.test(room)) key = "code:" + room;
-      else return new Response("salle invalide", { status: 400 });
+      // Autre famille d'adresse du même appareil (IPv4 <-> IPv6) détectée côté client
+      else if (/^net:[0-9a-f:.]{3,39}$/i.test(room)) key = ipKey(room.slice(4));
+      // Tous les appareils connectés au même compte
+      else if (room === "account") {
+        const token = url.searchParams.get("token") || "";
+        const u = await userFromRequest(new Request(req.url, { headers: { Authorization: `Bearer ${token}` } }), env);
+        if (!u) return new Response("non connecté", { status: 401 });
+        key = "user:" + u.id;
+      }
+      if (!key) return new Response("salle invalide", { status: 400 });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(key));
       return stub.fetch(req);
     }
@@ -86,11 +102,12 @@ export class Room extends DurableObject<Env> {
       uid: (url.searchParams.get("uid") || "").slice(0, 40),
       name: (url.searchParams.get("name") || "Appareil").slice(0, 40),
       device: (url.searchParams.get("device") || "other").slice(0, 20),
+      slot: (url.searchParams.get("room") || "").slice(0, 50),
     };
     // Même appareil reconnecté : on ferme l'ancienne socket
     for (const ws of this.ctx.getWebSockets()) {
       const p = ws.deserializeAttachment() as Peer | null;
-      if (p?.id === peer.id) try { ws.close(4000, "remplacé"); } catch {}
+      if (p?.id === peer.id && p.slot === peer.slot) try { ws.close(4000, "remplacé"); } catch {}
     }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -110,7 +127,10 @@ export class Room extends DurableObject<Env> {
   private broadcast(except?: WebSocket) {
     const all = this.live(except);
     for (const { ws, peer } of all) {
-      const peers = all.filter((x) => x.peer.id !== peer.id).map((x) => x.peer);
+      const seen = new Set<string>();
+      const peers = all
+        .filter((x) => x.peer.id !== peer.id && !seen.has(x.peer.id) && seen.add(x.peer.id))
+        .map(({ peer: { id, uid, name, device } }) => ({ id, uid, name, device }));
       try { ws.send(JSON.stringify({ type: "peers", peers })); } catch {}
     }
   }
@@ -121,10 +141,10 @@ export class Room extends DurableObject<Env> {
     try { msg = JSON.parse(raw); } catch { return; }
     const me = ws.deserializeAttachment() as Peer;
     if (msg.type === "signal" && typeof msg.to === "string") {
-      const target = this.live().find((x) => x.peer.id === msg.to);
+      const target = this.live().find((x) => x.peer.id === msg.to && x.ws.readyState === WebSocket.OPEN);
       target?.ws.send(JSON.stringify({ type: "signal", from: me.id, data: msg.data }));
     } else if (msg.type === "rename" && typeof msg.name === "string") {
-      ws.serializeAttachment({ ...me, name: msg.name.slice(0, 40) });
+      for (const x of this.live()) if (x.peer.id === me.id) x.ws.serializeAttachment({ ...x.peer, name: msg.name.slice(0, 40) });
       this.broadcast();
     }
   }
