@@ -41,23 +41,30 @@ export default {
 
     if (url.pathname === "/api/ice") {
       const stun = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
-      if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) {
+      let err = env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN ? "" : "no-secrets";
+      if (!err) {
+        const base = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials`;
+        const init = {
+          method: "POST",
+          headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ttl: 86400 }),
+        };
         try {
-          const r = await fetch(
-            `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
-            {
-              method: "POST",
-              headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
-              body: JSON.stringify({ ttl: 86400 }),
-            },
-          );
+          let r = await fetch(`${base}/generate-ice-servers`, init);
           if (r.ok) {
             const j: any = await r.json();
-            return Response.json({ iceServers: j.iceServers, turn: true });
+            return Response.json({ iceServers: [...stun, ...[].concat(j.iceServers)], turn: true });
           }
-        } catch {}
+          err = "gen-ice " + r.status;
+          r = await fetch(`${base}/generate`, init);
+          if (r.ok) {
+            const j: any = await r.json();
+            return Response.json({ iceServers: [...stun, ...[].concat(j.iceServers)], turn: true });
+          }
+          err += " / gen " + r.status;
+        } catch (e: any) { err = "fetch " + (e?.message || e); }
       }
-      return Response.json({ iceServers: stun, turn: false });
+      return Response.json({ iceServers: stun, turn: false, err });
     }
 
     // Partage reçu sans service worker actif : on renvoie simplement vers l'appli
