@@ -160,3 +160,16 @@ textarea:focus,input:focus,select:focus{border-color:var(--teal);box-shadow:0 0 
 .toast{background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;font-size:.88rem;box-shadow:var(--shadow);animation:up .25s ease both;pointer-events:auto}
 @media (hover:none){.desktop-only{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.foot-right{display:flex;align-items:center;gap:10px}
+button.pill{border:0;cursor:pointer;font-family:inherit}
+.pill.relay{background:rgba(42,163,156,.14);color:var(--teal)}
+.pill.relay.off{background:var(--bg2);color:var(--muted)}
+.pill.relay.off i{box-shadow:none}
+.tabs{display:flex;background:var(--bg2);border-radius:14px;padding:4px;margin:10px 0 4px}
+.tabs button{flex:1;background:none;color:var(--muted);padding:.55em;border-radius:11px;font-weight:600}
+.tabs button.on{background:var(--card-solid);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.err{color:var(--danger);font-size:.85rem;margin:6px 0 0}
+.accountbox{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg2);border-radius:14px;padding:10px 12px;font-weight:400}
+.accountbox .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}
+.accountbox button{padding:.45em .9em;font-size:.82rem;flex:none}

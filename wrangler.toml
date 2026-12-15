@@ -15,6 +15,14 @@ class_name = "Room"
 tag = "v1"
 new_sqlite_classes = ["Room"]
 
-# Optionnel : TURN Cloudflare (transferts hors même Wi-Fi, ex. 4G <-> Wi-Fi)
-#   npx wrangler secret put TURN_KEY_ID
-#   npx wrangler secret put TURN_KEY_API_TOKEN
+
+
+
+
+# Comptes utilisateurs (relais TURN réservé aux connectés)
+[[d1_databases]]
+binding = "DB"
+database_name = "passalis-db"
+database_id = "676d6cbb-7699-4123-a0c0-53d40eaf80d5"
+
+# Secrets : AUTH_SECRET (signature des sessions), TURN_KEY_ID, TURN_KEY_API_TOKEN

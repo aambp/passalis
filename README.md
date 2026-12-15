@@ -28,15 +28,15 @@ npx wrangler deploy
 ```
 Domaine perso (ex. `passalis.amn-conseil.fr`) : Workers & Pages → passalis → Settings → Domains & Routes.
 
-### TURN (optionnel, recommandé)
-Sans TURN, le P2P échoue sur certains réseaux (4G, Wi-Fi d'entreprise). Créer une clé TURN dans Cloudflare (Realtime → TURN) puis :
-```bash
-npx wrangler secret put TURN_KEY_ID
-npx wrangler secret put TURN_KEY_API_TOKEN
-```
+### Comptes et relais TURN
+- Sur le même réseau, Passalis fonctionne sans compte (P2P direct).
+- Le relais TURN Cloudflare (4G, autre Wi-Fi, réseau d'entreprise) est réservé aux utilisateurs connectés : `/api/ice` ne renvoie des identifiants TURN (valables 10 min) qu'avec un jeton de session valide.
+- Comptes e-mail + mot de passe (PBKDF2-SHA256 100k), base D1 `passalis-db` (tables créées automatiquement), sessions signées HMAC de 90 jours, limitation des échecs de connexion (8 / 15 min / IP) et des inscriptions (5 / h / IP).
+- Secrets du Worker : `AUTH_SECRET`, `TURN_KEY_ID`, `TURN_KEY_API_TOKEN`.
 
 ## Dev local
 ```bash
+echo 'AUTH_SECRET=dev' > .dev.vars
 npx wrangler dev
 ```
 

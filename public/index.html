@@ -76,7 +76,7 @@
 
 <footer class="bottombar">
   <span id="status" class="pill off"><i></i><span>Connexion…</span></span>
-  <span class="muted small" id="netInfo"></span>
+  <span class="foot-right"><span class="muted small" id="netInfo"></span><button id="relayPill" class="pill relay off" title="Relais pour les réseaux différents"><i></i><span>Relais</span></button></span>
 </footer>
 
 <!-- Inputs cachés -->
@@ -155,10 +155,26 @@
   <div class="viewer-bar"><span id="viewName"></span><span class="viewer-btns" id="viewBtns"></span></div>
 </dialog>
 
+<!-- Compte -->
+<dialog id="dlgAccount" class="sheet">
+  <div class="grab"></div>
+  <h2 id="accTitle">Compte Passalis</h2>
+  <p class="muted small" id="accIntro">Un compte permet d'utiliser le relais sécurisé quand les appareils ne sont pas sur le même réseau (4G, autre Wi-Fi, réseau d'entreprise). Sur le même Wi-Fi, aucun compte n'est nécessaire.</p>
+  <div class="tabs" id="accTabs"><button type="button" data-mode="login" class="on">Connexion</button><button type="button" data-mode="signup">Créer un compte</button></div>
+  <form id="accForm" autocomplete="on">
+    <label class="field signup-only hidden"><span>Prénom <small class="muted">(facultatif)</small></span><input id="accName" name="name" autocomplete="given-name" maxlength="60"></label>
+    <label class="field"><span>E-mail</span><input id="accEmail" name="email" type="email" autocomplete="username" required inputmode="email"></label>
+    <label class="field"><span>Mot de passe</span><input id="accPass" name="password" type="password" autocomplete="current-password" required minlength="8"></label>
+    <p id="accErr" class="err hidden"></p>
+    <div class="actions"><button type="button" class="ghost" data-close>Plus tard</button><button id="accSubmit">Se connecter</button></div>
+  </form>
+</dialog>
+
 <!-- Réglages -->
 <dialog id="dlgSettings" class="sheet">
   <div class="grab"></div>
   <h2>Réglages</h2>
+  <div class="field"><span>Compte</span><div id="accountBox" class="accountbox"></div></div>
   <label class="field"><span>Nom de l'appareil</span><input id="setName" maxlength="40"></label>
   <label class="field"><span>Thème</span>
     <select id="setTheme"><option value="auto">Automatique</option><option value="light">Clair</option><option value="dark">Sombre</option></select>

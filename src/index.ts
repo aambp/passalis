@@ -1,10 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
+import { handleAuth, userFromRequest } from "./auth";
 
 export interface Env {
   ASSETS: Fetcher;
   ROOMS: DurableObjectNamespace<Room>;
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
+  AUTH_SECRET?: string;
+  DB: D1Database;
 }
 
 type Peer = { id: string; uid: string; name: string; device: string };
@@ -39,32 +42,27 @@ export default {
       return stub.fetch(req);
     }
 
+    if (url.pathname.startsWith("/api/auth/")) return handleAuth(req, env, url.pathname);
+
     if (url.pathname === "/api/ice") {
       const stun = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
-      let err = env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN ? "" : "no-secrets";
-      if (!err) {
-        const base = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials`;
-        const init = {
+      const noStore = { "Cache-Control": "no-store" };
+      // Le relais TURN est réservé aux utilisateurs connectés
+      const user = await userFromRequest(req, env);
+      if (!user) return Response.json({ iceServers: stun, turn: false, reason: "login" }, { headers: noStore });
+      if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return Response.json({ iceServers: stun, turn: false, reason: "config" }, { headers: noStore });
+      try {
+        const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
           method: "POST",
           headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ ttl: 86400 }),
-        };
-        try {
-          let r = await fetch(`${base}/generate-ice-servers`, init);
-          if (r.ok) {
-            const j: any = await r.json();
-            return Response.json({ iceServers: [...stun, ...[].concat(j.iceServers)], turn: true });
-          }
-          err = "gen-ice " + r.status;
-          r = await fetch(`${base}/generate`, init);
-          if (r.ok) {
-            const j: any = await r.json();
-            return Response.json({ iceServers: [...stun, ...[].concat(j.iceServers)], turn: true });
-          }
-          err += " / gen " + r.status;
-        } catch (e: any) { err = "fetch " + (e?.message || e); }
-      }
-      return Response.json({ iceServers: stun, turn: false, err });
+          body: JSON.stringify({ ttl: 600 }), // identifiants valables 10 minutes
+        });
+        if (r.ok) {
+          const j: any = await r.json();
+          return Response.json({ iceServers: [...stun, ...[].concat(j.iceServers)], turn: true, ttl: 600 }, { headers: noStore });
+        }
+      } catch {}
+      return Response.json({ iceServers: stun, turn: false, reason: "upstream" }, { headers: noStore });
     }
 
     // Partage reçu sans service worker actif : on renvoie simplement vers l'appli

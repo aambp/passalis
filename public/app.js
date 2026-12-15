@@ -152,12 +152,33 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 function reconnectAll() { for (const [room, r] of rooms) if (!r.ws || r.ws.readyState > 1) { clearTimeout(r.timer); r.retry = 0; connectRoom(room); } }
 
 /* ================= WebRTC ================= */
+/* ---- Compte (relais TURN réservé aux connectés) ---- */
+let auth = ls.get("auth", null); // { token, user }
+const authHeaders = () => (auth?.token ? { Authorization: `Bearer ${auth.token}` } : {});
 let iceCache = null;
 async function iceServers() {
-  if (iceCache && Date.now() - iceCache.at < 3600e3) return iceCache.servers;
-  try { const j = await (await fetch("/api/ice")).json(); iceCache = { at: Date.now(), servers: j.iceServers }; }
-  catch { iceCache = { at: Date.now(), servers: [{ urls: "stun:stun.cloudflare.com:3478" }] }; }
+  if (iceCache && Date.now() < iceCache.until) return iceCache.servers;
+  try {
+    const j = await (await fetch("/api/ice", { headers: authHeaders(), cache: "no-store" })).json();
+    if (auth && j.reason === "login") setAuth(null, true); // session expirée ou révoquée
+    iceCache = { until: Date.now() + (j.turn ? 8 * 60e3 : 30 * 60e3), servers: j.iceServers, turn: !!j.turn };
+  } catch { iceCache = { until: Date.now() + 60e3, servers: [{ urls: "stun:stun.cloudflare.com:3478" }], turn: false }; }
+  updateRelayPill();
   return iceCache.servers;
+}
+function setAuth(a, expired) {
+  auth = a; ls.set("auth", a); iceCache = null;
+  // Les connexions existantes gardent leurs anciens serveurs ICE : on repart de zéro
+  for (const c of [...conns.values()]) if (!c.dc || c.dc.readyState !== "open") c.destroy();
+  if (expired) toast("Session expirée : reconnecte-toi pour utiliser le relais");
+  updateRelayPill(); renderAccount();
+  if (a) iceServers();
+}
+function updateRelayPill() {
+  const on = !!auth && (!iceCache || iceCache.turn);
+  const p = $("#relayPill"); p.classList.toggle("off", !on);
+  $("span", p).textContent = on ? "Relais actif" : "Relais";
+  p.title = on ? `Connecté : ${auth.user.email}` : "Se connecter pour transférer entre réseaux différents";
 }
 const conns = new Map();
 class Conn {
@@ -337,7 +358,12 @@ async function sendFiles(peerId, files) {
   busy(1);
   try {
     const conn = await getConn(peerId);
-    try { dc = await conn.channel(); } catch { throw new Error(`Connexion impossible avec ${peer.name}`); }
+    try { dc = await conn.channel(); }
+    catch {
+      conn.destroy();
+      if (!auth) { openAccount("relay"); throw new Error(`${peer.name} est sur un autre réseau : connecte-toi pour utiliser le relais`); }
+      throw new Error(`Connexion impossible avec ${peer.name}`);
+    }
     const maxMsg = Math.min(CHUNK, conn.pc.sctp?.maxMessageSize || CHUNK);
     ui.state(`En attente de ${peer.name}…`);
     const ok = await new Promise((res) => {
@@ -389,7 +415,11 @@ async function sendText(peerId, text) {
     const dc = await conn.channel();
     dc.send(JSON.stringify({ t: "text", text }));
     toast(`Texte envoyé à ${peer.name}`); haptic(20);
-  } catch { toast(`Connexion impossible avec ${peer.name}`); }
+  } catch {
+    conns.get(peerId)?.destroy();
+    if (!auth) { openAccount("relay"); toast(`${peer.name} est sur un autre réseau : connecte-toi pour utiliser le relais`); }
+    else toast(`Connexion impossible avec ${peer.name}`);
+  }
 }
 function receiveText(text, peer) {
   text = String(text || "").slice(0, 100000);
@@ -757,6 +787,53 @@ $("#btnScan").onclick = async () => {
 function stopScan() { scanStream?.getTracks().forEach((t) => t.stop()); scanStream = null; $("#scanVideo").classList.add("hidden"); }
 $("#dlgPair").addEventListener("close", stopScan);
 
+/* ================= Compte ================= */
+let accMode = "login";
+function openAccount(reason) {
+  if (auth) return openSettings();
+  $("#accTitle").textContent = reason === "relay" ? "Relais nécessaire" : "Compte Passalis";
+  $("#accIntro").innerHTML = reason === "relay"
+    ? "Cet appareil n'est pas joignable directement (réseau différent). Connecte-toi pour passer par le <b>relais sécurisé</b>. Les fichiers restent chiffrés de bout en bout."
+    : "Un compte permet d'utiliser le relais sécurisé quand les appareils ne sont pas sur le même réseau (4G, autre Wi-Fi, réseau d'entreprise). Sur le même Wi-Fi, aucun compte n'est nécessaire.";
+  setAccMode(accMode); $("#accErr").classList.add("hidden");
+  if (!$("#dlgAccount").open) $("#dlgAccount").showModal();
+}
+function setAccMode(m) {
+  accMode = m;
+  $$("#accTabs button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  $$(".signup-only").forEach((e) => e.classList.toggle("hidden", m !== "signup"));
+  $("#accPass").autocomplete = m === "signup" ? "new-password" : "current-password";
+  $("#accSubmit").textContent = m === "signup" ? "Créer mon compte" : "Se connecter";
+}
+$("#accTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) setAccMode(b.dataset.mode); });
+$("#accForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = $("#accSubmit"), err = $("#accErr");
+  err.classList.add("hidden"); btn.disabled = true;
+  try {
+    const r = await fetch(`/api/auth/${accMode}`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("#accEmail").value, password: $("#accPass").value, name: $("#accName").value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.token) throw new Error(j.error || "Erreur, réessaie");
+    $("#accPass").value = "";
+    setAuth({ token: j.token, user: j.user });
+    $("#dlgAccount").close();
+    toast(accMode === "signup" ? "Compte créé · relais activé ✓" : "Connecté · relais activé ✓");
+  } catch (x) { err.textContent = x.message; err.classList.remove("hidden"); }
+  finally { btn.disabled = false; }
+};
+function renderAccount() {
+  const box = $("#accountBox"); if (!box) return;
+  if (auth) {
+    box.innerHTML = `<span class="who">${esc(auth.user.name || auth.user.email)}<br><small class="muted">${esc(auth.user.email)} · relais actif</small></span><span style="display:flex;gap:6px"><button class="ghost" id="accOut">Déconnexion</button></span>`;
+    $("#accOut").onclick = () => { setAuth(null); toast("Déconnecté"); };
+  } else {
+    box.innerHTML = `<span class="who muted">Non connecté · relais désactivé</span><button id="accIn">Se connecter</button>`;
+    $("#accIn").onclick = () => { $("#dlgSettings").close(); openAccount(); };
+  }
+}
+$("#relayPill").onclick = () => (auth ? openSettings() : openAccount());
+
 /* ================= Réglages ================= */
 let installEvt = null;
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; });
@@ -766,7 +843,7 @@ function openSettings() {
   $("#setNotif").checked = settings.notif && "Notification" in window && Notification.permission === "granted";
   $("#setNotif").disabled = !("Notification" in window);
   $("#setHistory").checked = settings.history;
-  renderTrusted();
+  renderTrusted(); renderAccount();
   const ib = $("#installBox");
   if (isStandalone()) ib.classList.add("hidden");
   else if (installEvt) { ib.innerHTML = `<span>Installer Passalis comme une appli</span><button class="mini" id="btnInstall" style="width:auto;padding:0 14px">Installer</button>`; ib.classList.remove("hidden"); $("#btnInstall").onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; ib.classList.add("hidden"); }; }
@@ -805,7 +882,8 @@ $("#setSave").onclick = async () => {
 if (!window.RTCPeerConnection) toast("Ce navigateur ne gère pas WebRTC : utilise Safari, Chrome ou Firefox.", 8000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "shared") loadShared(); });
-renderMe(); renderPeers(); updateStatus();
+renderMe(); renderPeers(); updateStatus(); updateRelayPill();
+if (auth) fetch("/api/auth/me", { headers: authHeaders() }).then((r) => { if (r.status === 401) setAuth(null, true); }).catch(() => {});
 joinRoom("local");
 const qc = new URLSearchParams(location.search).get("c");
 if (qc && /^\d{6}$/.test(qc)) { joinRoom(qc); history.replaceState(null, "", "/"); toast(`Appairage avec le code ${qc}…`); }
