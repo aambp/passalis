@@ -17,15 +17,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: '24', cache: 'npm' }
       - run: npm ci
       - run: npx cap sync android
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21' }
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Construire l'APK signé
         working-directory: android
         env:
@@ -63,6 +62,7 @@ jobs:
         if: failure()
         run: |
           git fetch origin ci-logs || true
+          touch build.log; echo "ANDROID_HOME=$ANDROID_HOME" >> build.log
           git checkout -B ci-logs
           git rm -rq --cached . ; git add -f build.log
           git -c user.name="Passalis CI" -c user.email="ci@amn-conseil.fr" commit -m "log $(date -u +%FT%T)" && git push -f origin ci-logs
