@@ -54,8 +54,18 @@
     <button class="chip" data-quick="files"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>Fichiers</button>
     <button class="chip" data-quick="media"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>Photos</button>
     <button class="chip" data-quick="text"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Texte</button>
+    <button class="chip" data-quick="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>Lien</button>
     <button class="chip" data-quick="clip"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="4" rx="1"/><path d="M7 6H5v15h14V6h-2"/></svg>Presse-papiers</button>
   </div>
+
+  <section id="mineWrap" class="panel hidden">
+    <div class="panel-head">
+      <h3>Mes appareils</h3>
+      <div class="panel-actions"><button id="btnMineClip" class="text-btn" title="Envoyer mon presse-papiers à mes appareils">📋 Presse-papiers</button><button id="btnMineAll" class="text-btn" title="Envoyer à tous mes appareils">Tous</button></div>
+    </div>
+    <p id="vaultWarn" class="muted small hidden" style="margin:0 14px 8px">Reconnecte-toi une fois sur cet appareil pour activer l'envoi aux appareils hors ligne.</p>
+    <div id="mine" class="mine"></div>
+  </section>
 
   <section id="transfersWrap" class="panel hidden">
     <div class="panel-head"><h3>Transferts</h3></div>
@@ -95,8 +105,10 @@
     <button data-act="camera"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Appareil photo</button>
     <button data-act="text"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Texte / lien</button>
     <button data-act="clip"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="4" rx="1"/><path d="M7 6H5v15h14V6h-2"/></svg>Presse-papiers</button>
+    <button data-act="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>Lien</button>
     <button data-act="folder" class="desktop-only"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Dossier</button>
   </div>
+  <label class="row opt"><span>Photos optimisées <small class="muted">(plus légères, ≈ 2560 px)</small></span><input type="checkbox" id="optToggle" class="switch"></label>
   <div class="sheet-foot"><button class="ghost wide" data-close>Annuler</button></div>
 </dialog>
 
@@ -127,6 +139,8 @@
     <button>Rejoindre</button>
   </form>
   <button id="btnScan" class="ghost wide hidden">Scanner un QR code</button>
+  <div class="field"><span>Groupes permanents</span><div id="groupList" class="trusted"></div>
+    <form id="groupForm" class="join" style="margin:6px 0 0"><input id="groupName" placeholder="Nom du groupe (ex. Famille)" maxlength="40" style="letter-spacing:0;text-align:left;font-size:1rem"><button>Créer</button></form></div>
   <video id="scanVideo" class="scan hidden" playsinline muted></video>
   <div class="actions"><button id="btnLeave" class="ghost hidden">Arrêter l'appairage</button><button class="ghost" data-close>Fermer</button></div>
 </dialog>
@@ -135,6 +149,7 @@
 <dialog id="dlgIncoming" class="sheet">
   <div class="grab"></div>
   <div class="sheet-head"><span class="av sm" id="inAv"></span><div><b id="inTitle"></b><div class="muted small" id="inSub"></div></div></div>
+  <div id="inCode" class="seccode hidden">Code de sécurité <b id="inCodeVal"></b><small>Vérifie qu'il est identique sur l'appareil qui envoie.</small></div>
   <ul id="inFiles" class="files"></ul>
   <label class="check"><input type="checkbox" id="inTrust"> Toujours accepter de cet appareil</label>
   <div class="actions"><button id="inNo" class="ghost">Refuser</button><button id="inYes">Accepter</button></div>
@@ -170,6 +185,25 @@
   </form>
 </dialog>
 
+<!-- Lien : options -->
+<dialog id="dlgLinkOpts" class="sheet">
+  <div class="grab"></div>
+  <h2>Créer un lien de téléchargement</h2>
+  <p class="muted small">Pour envoyer à quelqu'un qui n'a pas Passalis ou n'est pas là. Les fichiers sont chiffrés sur ton appareil : le serveur ne peut pas les lire.</p>
+  <label class="field"><span>Expiration</span><select id="linkTtl"><option value="1">1 heure</option><option value="24" selected>24 heures</option><option value="72">3 jours</option><option value="168">7 jours</option></select></label>
+  <label class="field"><span>Mot de passe <small class="muted">(facultatif)</small></span><input id="linkPw" type="password" autocomplete="new-password" placeholder="Aucun"></label>
+  <label class="field"><span>Message <small class="muted">(facultatif)</small></span><textarea id="linkMsg" rows="2" maxlength="5000" style="min-height:60px"></textarea></label>
+  <div class="actions"><button class="ghost" id="linkTextOnly">Message seul</button><button id="linkPick">Choisir les fichiers</button></div>
+</dialog>
+
+<!-- Lien : résultat -->
+<dialog id="dlgLink" class="sheet">
+  <div class="grab"></div>
+  <h2>Lien prêt ✓</h2>
+  <div class="paircard"><div class="qr" id="linkQr"></div><div class="pairinfo" style="flex:1"><input id="linkUrl" readonly onclick="this.select()"><p class="muted small" id="linkInfo" style="margin:8px 0 0"></p></div></div>
+  <div class="actions"><button id="linkDelete" class="ghost">Supprimer</button><button id="linkShare" class="ghost">Partager</button><button id="linkCopy">Copier</button></div>
+</dialog>
+
 <!-- Réglages -->
 <dialog id="dlgSettings" class="sheet">
   <div class="grab"></div>
@@ -180,6 +214,8 @@
     <select id="setTheme"><option value="auto">Automatique</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
   </label>
   <label class="row"><span>Notifications de réception</span><input type="checkbox" id="setNotif" class="switch"></label>
+  <label class="row"><span>Convertir les photos HEIC en JPEG pour Android / PC</span><input type="checkbox" id="setHeic" class="switch"></label>
+  <label class="row"><span>Presse-papiers partagé entre mes appareils</span><input type="checkbox" id="setClip" class="switch"></label>
   <label class="row"><span>Conserver l'historique des fichiers reçus</span><input type="checkbox" id="setHistory" class="switch"></label>
   <div class="field"><span>Appareils de confiance <small class="muted">(acceptation automatique)</small></span><div id="trustedList" class="trusted"></div></div>
   <div id="installBox" class="install hidden"></div>

@@ -15,6 +15,12 @@ PWA + WebRTC (P2P chiffré DTLS) ; le Worker Cloudflare ne sert qu'à la mise en
 - Coller (Ctrl/Cmd+V) un fichier ou un texte pour l'envoyer.
 - Notifications de réception en arrière-plan, wake lock pendant les transferts, vibrations.
 - Thème clair / sombre / automatique, nom d'appareil modifiable, PWA installable (hors ligne pour l'interface).
+- **Code de sécurité** : 4 emojis dérivés des empreintes DTLS, identiques sur les deux écrans.
+- **Conversion HEIC → JPEG** automatique vers Android / PC, option « photos optimisées » (≈ 2560 px).
+- **Gros fichiers** écrits directement sur disque (OPFS) et **reprise automatique** après coupure (réception reprise à l'octet près, même après rechargement).
+- **Liens de téléchargement** chiffrés de bout en bout (AES-256-GCM, clé dans le fragment `#`), expiration 1 h à 7 j, mot de passe optionnel, page `/d/<id>` sans compte ni appli.
+- **Mes appareils** (compte) : liste des appareils, envoi aux appareils hors ligne via une file d'attente chiffrée (clé de coffre dérivée du mot de passe, jamais envoyée), presse-papiers partagé.
+- **Groupes permanents** (famille, équipe) via lien d'invitation.
 
 ## Stack
 - `src/index.ts` : Worker + Durable Object `Room` (WebSocket hibernation) pour la signalisation, `/api/ice` pour STUN/TURN.
@@ -33,6 +39,7 @@ Domaine perso (ex. `passalis.amn-conseil.fr`) : Workers & Pages → passalis →
 - Le relais TURN Cloudflare (4G, autre Wi-Fi, réseau d'entreprise) est réservé aux utilisateurs connectés : `/api/ice` ne renvoie des identifiants TURN (valables 10 min) qu'avec un jeton de session valide.
 - Comptes e-mail + mot de passe (PBKDF2-SHA256 100k), base D1 `passalis-db` (tables créées automatiquement), sessions signées HMAC de 90 jours, limitation des échecs de connexion (8 / 15 min / IP) et des inscriptions (5 / h / IP).
 - Secrets du Worker : `AUTH_SECRET`, `TURN_KEY_ID`, `TURN_KEY_API_TOKEN`.
+- R2 `passalis-drops` : dépôts chiffrés (cycle de vie 8 jours), purge horaire par cron des dépôts expirés. Quotas : 2 Go par envoi, 10 Go / 50 envois par jour et par compte.
 
 ## Dev local
 ```bash

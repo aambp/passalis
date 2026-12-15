@@ -174,7 +174,8 @@ function setAuth(a, expired) {
   for (const c of [...conns.values()]) if (!c.dc || c.dc.readyState !== "open") c.destroy();
   if (expired) toast("Session expirée : reconnecte-toi pour utiliser le relais");
   updateRelayPill(); renderAccount();
-  if (a) { iceServers(); joinRoom("account"); } else leaveRoom("account");
+  if (a) { iceServers(); joinRoom("account"); refreshDevices().then(pollInbox); }
+  else { leaveRoom("account"); ls.set("vault", null); myDevices = []; ls.set("myDevices", []); renderMine(); }
 }
 function updateRelayPill() {
   const on = !!auth && (!iceCache || iceCache.turn);
@@ -253,15 +254,35 @@ async function handleSignal(from, data) {
   await c.onSignal(data);
 }
 
+/* ================= Code de sécurité (4 emojis tirés des empreintes DTLS) ================= */
+const EMOJI = ["🦊","🐼","🐙","🦉","🐬","🦋","🐢","🦄","🍀","🌵","🌻","🍄","🌙","⭐","🔥","🌈","🍉","🍋","🍒","🥑","🍩","🍪","🧀","🎈","🎁","🎸","🎲","🚀","⚓","🔑","💎","🔔","🦁","🐸","🐝","🐳","🦀","🐧","🦒","🦓","🍇","🍍","🥕","🌽","🌂","⚡","🍓","🌊","🏀","🎯","🎨","📷","🧲","🧭","⏰","💡","🔭","🛸","🚲","⛵","🗿","🏰","🍔","🧩"];
+async function securityCode(conn) {
+  const fp = (sdp) => ((sdp || "").match(/a=fingerprint:\S+ (\S+)/) || [])[1] || "";
+  const a = fp(conn.pc.localDescription?.sdp), b = fp(conn.pc.remoteDescription?.sdp);
+  if (!a || !b) return "";
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode([a, b].sort().join("|"))));
+  return [0, 1, 2, 3].map((i) => EMOJI[h[i] % 64]).join(" ");
+}
+
 /* ================= Protocole =================
-   JSON : offer / answer / file / end / cancel / text      binaire : morceaux du fichier en cours */
+   JSON : offer{tid,tkey,files} / answer{ok,resume,done} / file{i,offset} / end{i} / cancel / text
+   binaire : morceaux du fichier en cours. tkey identifie un envoi à travers les reconnexions (reprise). */
 const outgoing = new Map(), incoming = new Map();
 const peerProgress = new Map(); // peerId -> 0..1 (anneau sur l'avatar)
+let partials = ls.get("partials", {}); // tkey -> { uid, from, at, got:{i:octets}, done:[i] }
+let saveT = null;
+function savePartials() { const now = Date.now(); for (const k in partials) if (now - partials[k].at > 2 * 864e5) delete partials[k]; ls.set("partials", partials); }
+function throttleSave() { if (!saveT) saveT = setTimeout(() => { saveT = null; savePartials(); }, 1500); }
+let opfsP = null; const opfs = () => (opfsP ??= import("/lib/opfs.js"));
+const storeName = (tkey, i) => `p-${tkey}-${i}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function onChannelMessage(conn, ch, data) {
   if (typeof data !== "string") {
     const rx = ch._rx; if (!rx) return;
-    rx.parts.push(data); rx.st.done += data.byteLength;
+    const u8 = new Uint8Array(data);
+    rx.buf.push(u8); rx.bufLen += u8.byteLength; rx.st.done += u8.byteLength;
+    if (rx.bufLen >= BLOCK) flushRx(rx);
     rx.st.ui.progress(rx.st.done, rx.st.total); setPeerProgress(conn.peerId, rx.st.done / rx.st.total);
     return;
   }
@@ -269,51 +290,96 @@ function onChannelMessage(conn, ch, data) {
   const peer = allPeers().get(conn.peerId) || { name: "Un appareil", device: "appareil" };
   switch (m.t) {
     case "offer": return askIncoming(conn, ch, m, peer);
-    case "answer": return outgoing.get(m.tid)?.answer(m.ok);
+    case "answer": return outgoing.get(m.tid)?.answer(m);
     case "text": return receiveText(m.text, peer);
     case "cancel": {
-      const o = outgoing.get(m.tid); if (o) { o.cancelled = true; o.answer && o.answer(false); o.ui?.state("Annulé par le destinataire", "err"); }
-      const st = incoming.get(m.tid); if (st) { st.ui.state("Annulé par l'expéditeur", "err"); endIncoming(m.tid, ch, conn.peerId); }
+      const o = outgoing.get(m.tid); if (o) { o.cancelled = true; o.answer && o.answer({ ok: false }); o.ui?.state("Annulé par le destinataire", "err"); }
+      const st = incoming.get(m.tid); if (st) { st.ui.state("Annulé par l'expéditeur", "err"); dropPartial(st.tkey, st.files.length); endIncoming(m.tid, ch, conn.peerId); }
       return;
     }
   }
   const st = incoming.get(m.tid); if (!st) return;
-  if (m.t === "file") ch._rx = { st, i: m.i, parts: [] };
-  else if (m.t === "end" && ch._rx && ch._rx.st === st) {
-    const meta = st.files[m.i];
-    const file = new File(ch._rx.parts, meta.name, { type: meta.type || "application/octet-stream", lastModified: meta.lastModified || Date.now() });
-    ch._rx = null;
-    addReceived({ id: rid(12), file, from: st.from, at: Date.now() }, true);
-    if (m.i === st.files.length - 1) {
-      st.ui.done("Reçu"); endIncoming(m.tid, ch, conn.peerId); haptic([20, 40, 20]);
-      notify(`${st.files.length > 1 ? st.files.length + " fichiers reçus" : "Fichier reçu"} de ${st.from}`, st.files.map((f) => f.name).join(", "));
-    }
+  if (m.t === "file") startRx(ch, st, m.i, m.offset || 0);
+  else if (m.t === "end") finishRx(ch, st, m.i, conn);
+}
+function startRx(ch, st, i, offset) {
+  const name = storeName(st.tkey, i);
+  const sinkP = opfs().then((o) => o.openSink(name)).then(async (s) => { if (s.size !== offset) await s.truncate(offset); return s; });
+  ch._rx = { st, i, name, offset, buf: [], bufLen: 0, sinkP, chain: sinkP.then(() => {}) };
+}
+function flushRx(rx) {
+  if (!rx.bufLen) return rx.chain;
+  const out = new Uint8Array(rx.bufLen); let o = 0;
+  for (const b of rx.buf) { out.set(b, o); o += b.byteLength; }
+  const at = rx.offset; rx.offset += rx.bufLen; rx.buf = []; rx.bufLen = 0;
+  rx.chain = rx.chain.then(async () => {
+    await (await rx.sinkP).write(at, out);
+    const p = partials[rx.st.tkey]; if (p) { p.got[rx.i] = at + out.byteLength; p.at = Date.now(); throttleSave(); }
+  }).catch((e) => { rx.err = e; });
+  return rx.chain;
+}
+async function finishRx(ch, st, i, conn) {
+  const rx = ch._rx; if (!rx || rx.st !== st || rx.i !== i) return;
+  ch._rx = null;
+  try {
+    await flushRx(rx);
+    if (rx.err) throw rx.err;
+    await (await rx.sinkP).close();
+    const meta = st.files[i];
+    const file = await (await opfs()).getFile(rx.name, meta.name, meta.type || "application/octet-stream", meta.lastModified);
+    const p = partials[st.tkey]; if (p) { if (!p.done.includes(i)) p.done.push(i); delete p.got[i]; savePartials(); }
+    addReceived({ id: rid(12), file, store: rx.name, from: st.from, at: Date.now() }, true);
+  } catch (e) { st.ui.state("Erreur d'écriture : " + (e.message || e), "err"); endIncoming(st.tid, ch, conn.peerId); return; }
+  const p = partials[st.tkey];
+  if (!p || st.files.every((_, k) => p.done.includes(k))) {
+    delete partials[st.tkey]; savePartials();
+    st.ui.done("Reçu"); endIncoming(st.tid, ch, conn.peerId); haptic([20, 40, 20]);
+    notify(`${st.files.length > 1 ? st.files.length + " fichiers reçus" : "Fichier reçu"} de ${st.from}`, st.files.map((f) => f.name).join(", "));
   }
 }
 function endIncoming(tid, ch, peerId) {
   if (incoming.delete(tid)) busy(-1);
-  if (ch._rx && ch._rx.st.tid === tid) ch._rx = null;
+  if (ch && ch._rx && ch._rx.st.tid === tid) ch._rx = null;
   setPeerProgress(peerId, null);
 }
-function failRx(ch) { for (const [tid, st] of incoming) if (st.ch === ch) { st.ui.state("Connexion perdue", "err"); endIncoming(tid, ch, st.peerId); } }
+async function dropPartial(tkey, n) {
+  const p = partials[tkey]; delete partials[tkey]; savePartials();
+  const o = await opfs();
+  for (let i = 0; i < n; i++) if (!p || !p.done.includes(i)) o.remove(storeName(tkey, i));
+}
+function failRx(ch) {
+  const rx = ch._rx; if (rx) { flushRx(rx); ch._rx = null; }
+  for (const [tid, st] of incoming) if (st.ch === ch) {
+    st.ui.state("Interrompu — reprise automatique si l'expéditeur revient", "err");
+    endIncoming(tid, ch, st.peerId);
+  }
+}
 
 /* ---- Demandes entrantes ---- */
 const askQueue = [];
 function askIncoming(conn, ch, m, peer) {
   const total = m.files.reduce((a, f) => a + f.size, 0);
-  if (peer.uid && trusted[peer.uid]) return acceptIncoming(conn, ch, m, peer, total);
+  const p = m.tkey && partials[m.tkey];
+  if (p && (!p.uid || p.uid === peer.uid)) return acceptIncoming(conn, ch, m, peer, total); // reprise : déjà accepté
+  if (peer.uid && (trusted[peer.uid] || isMyDevice(peer.uid))) return acceptIncoming(conn, ch, m, peer, total);
   askQueue.push({ conn, ch, m, peer, total });
   if (askQueue.length === 1) showAsk();
   notify(`${peer.name} veut t'envoyer ${m.files.length > 1 ? m.files.length + " fichiers" : "un fichier"}`, `${fmtSize(total)} · touche pour répondre`);
 }
 function acceptIncoming(conn, ch, m, peer, total) {
-  const ui = transferItem("in", peer, m.files, "Réception…", () => {
+  const tkey = m.tkey || m.tid;
+  const p = (partials[tkey] ||= { uid: peer.uid || "", from: peer.name, at: Date.now(), got: {}, done: [] });
+  p.at = Date.now(); savePartials();
+  const doneBytes = p.done.reduce((a, i) => a + (m.files[i]?.size || 0), 0) + Object.values(p.got).reduce((a, b) => a + b, 0);
+  const st = { tid: m.tid, tkey, files: m.files, total, done: doneBytes, ch, from: peer.name, peerId: conn.peerId, ui: null };
+  st.ui = transferItem("in", peer, m.files, doneBytes ? "Reprise…" : "Réception…", () => {
     try { ch.send(JSON.stringify({ t: "cancel", tid: m.tid })); } catch {}
-    ui.state("Annulé", "err"); endIncoming(m.tid, ch, conn.peerId);
+    st.ui.state("Annulé", "err"); dropPartial(tkey, m.files.length); endIncoming(m.tid, ch, conn.peerId);
   });
-  incoming.set(m.tid, { tid: m.tid, files: m.files, total, done: 0, ui, ch, from: peer.name, peerId: conn.peerId });
+  st.ui.start(doneBytes);
+  incoming.set(m.tid, st);
   busy(1);
-  ch.send(JSON.stringify({ t: "answer", tid: m.tid, ok: true }));
+  ch.send(JSON.stringify({ t: "answer", tid: m.tid, ok: true, resume: p.got, done: p.done }));
 }
 function showAsk() {
   const q = askQueue[0]; if (!q) return;
@@ -321,6 +387,8 @@ function showAsk() {
   $("#inAv").innerHTML = deviceIcon(peer.device);
   $("#inTitle").textContent = `${peer.name} veut t'envoyer ${m.files.length > 1 ? m.files.length + " fichiers" : "un fichier"}`;
   $("#inSub").textContent = `${fmtSize(total)} · ${DEVICE_LABEL[peer.device] || ""}`;
+  $("#inCode").classList.add("hidden");
+  securityCode(conn).then((c) => { if (c && askQueue[0] === q) { $("#inCodeVal").textContent = c; $("#inCode").classList.remove("hidden"); } });
   $("#inFiles").innerHTML = m.files.slice(0, 200).map((f) => `<li><span>${esc(f.name)}</span><span>${fmtSize(f.size)}</span></li>`).join("") + (m.files.length > 200 ? `<li><span>… et ${m.files.length - 200} autres</span><span></span></li>` : "");
   $("#inTrust").checked = false;
   $("#inTrust").parentElement.classList.toggle("hidden", !peer.uid);
@@ -342,48 +410,126 @@ function showAsk() {
   haptic([30, 60, 30]);
 }
 
-/* ---- Envoi ---- */
+/* ---- Préparation des photos (HEIC → JPEG, optimisation) ---- */
+const APPLE = ["iphone", "ipad", "mac"];
+const isHeic = (f) => /image\/hei[cf]/i.test(f.type) || /\.(heic|heif)$/i.test(f.name);
+const convCache = new WeakMap();
+async function decodeImage(f) {
+  try { return await createImageBitmap(f); }
+  catch {
+    const url = URL.createObjectURL(f);
+    try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
+  }
+}
+async function convertImage(f, toJpeg, optimize) {
+  const isImg = f.type.startsWith("image/") || isHeic(f);
+  if (!isImg || /gif|svg/i.test(f.type)) return f;
+  const opt = optimize && f.size > 1.5e6;
+  if (!(toJpeg && isHeic(f)) && !opt) return f;
+  const ck = `${toJpeg}|${opt}`; const cached = convCache.get(f); if (cached && cached[ck]) return cached[ck];
+  const bmp = await decodeImage(f);
+  const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight;
+  let s = Math.min(1, Math.sqrt(16e6 / (w * h))); // limite des canvas iOS
+  if (opt) s = Math.min(s, 2560 / Math.max(w, h));
+  const c = document.createElement("canvas"); c.width = Math.round(w * s); c.height = Math.round(h * s);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close();
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", opt ? 0.85 : 0.92));
+  if (!blob || (!isHeic(f) && blob.size >= f.size)) return f;
+  const out = new File([blob], f.name.replace(/\.(heic|heif|png|webp|jpe?g)$/i, "") + ".jpg", { type: "image/jpeg", lastModified: f.lastModified });
+  convCache.set(f, { ...(cached || {}), [ck]: out });
+  return out;
+}
+async function prepareFiles(files, peer) {
+  const toJpeg = settings.heic !== false && !APPLE.includes(peer.device);
+  const optimize = !!settings.optimize;
+  if (!optimize && !(toJpeg && files.some(isHeic))) return files;
+  const out = [];
+  for (const f of files) out.push(await convertImage(f, toJpeg, optimize).catch(() => f));
+  return out;
+}
+
+/* ---- Envoi (avec reprise automatique) ---- */
+const finalErr = (msg) => Object.assign(new Error(msg), { final: true });
 async function sendFiles(peerId, files) {
   files = [...files].filter(Boolean);
   if (!files.length) return;
   const peer = allPeers().get(peerId) || { name: "appareil", device: "appareil" };
-  const total = files.reduce((a, f) => a + f.size, 0);
-  const tid = rid(12);
-  const o = { cancelled: false, answer: null, ui: null };
-  outgoing.set(tid, o);
-  let dc;
-  const ui = (o.ui = transferItem("out", peer, files, "Connexion…", () => {
-    o.cancelled = true; o.answer && o.answer(false);
-    try { dc && dc.send(JSON.stringify({ t: "cancel", tid })); } catch {}
+  const peerUid = peer.uid;
+  const tkey = rid(16);
+  const o = { cancelled: false, answer: null, ui: null, dc: null, tid: null };
+  const ui = (o.ui = transferItem("out", peer, files, "Préparation…", () => {
+    o.cancelled = true; o.answer && o.answer({ ok: false });
+    try { o.dc && o.dc.send(JSON.stringify({ t: "cancel", tid: o.tid })); } catch {}
     ui.state("Annulé", "err"); setPeerProgress(peerId, null);
   }));
   busy(1);
   try {
+    const prepared = await prepareFiles(files, peer);
+    if (prepared !== files && prepared.some((f, i) => f !== files[i])) ui.relabel(prepared);
+    files = prepared;
+    for (let attempt = 0; ; attempt++) {
+      try { await sendAttempt(peerId, files, tkey, o, ui, peer); break; }
+      catch (e) {
+        if (o.cancelled || e.final || attempt >= 8) throw e;
+        ui.state("Connexion perdue — reprise automatique…");
+        conns.get(peerId)?.destroy(); setPeerProgress(peerId, null);
+        await sleep(1500);
+        const deadline = Date.now() + 90000; let np = null;
+        while (!np && Date.now() < deadline && !o.cancelled) {
+          for (const p of allPeers().values()) if ((peerUid && p.uid === peerUid) || p.id === peerId) { np = p; break; }
+          if (!np) await sleep(1000);
+        }
+        if (o.cancelled) return;
+        if (!np) throw finalErr(`${peer.name} est injoignable — l'envoi reprendra si tu le relances`);
+        peerId = np.id;
+      }
+    }
+    if (!o.cancelled) { ui.done("Envoyé"); haptic(25); }
+  } catch (e) {
+    if (!o.cancelled) { ui.state(e.message || "Erreur", "err"); toast(e.message || "Erreur de transfert"); }
+  } finally {
+    busy(-1); setPeerProgress(peerId, null);
+  }
+}
+async function sendAttempt(peerId, files, tkey, o, ui, peer) {
+  const tid = (o.tid = rid(12));
+  outgoing.set(tid, o);
+  try {
+    const total = files.reduce((a, f) => a + f.size, 0);
     const conn = await getConn(peerId);
+    let dc;
     try { dc = await conn.channel(); }
     catch {
       conn.destroy();
-      if (!auth) { openAccount("relay"); throw new Error(`${peer.name} est sur un autre réseau : connecte-toi pour utiliser le relais`); }
+      if (!auth && !o.everConnected) { openAccount("relay"); throw finalErr(`${peer.name} est sur un autre réseau : connecte-toi pour utiliser le relais`); }
       throw new Error(`Connexion impossible avec ${peer.name}`);
     }
-    const maxMsg = Math.min(CHUNK, conn.pc.sctp?.maxMessageSize || CHUNK);
-    ui.state(`En attente de ${peer.name}…`);
-    const ok = await new Promise((res) => {
+    o.dc = dc; o.everConnected = true;
+    const code = await securityCode(conn).catch(() => "");
+    ui.state(`En attente de ${peer.name}…`); ui.code(code);
+    const ans = await new Promise((res) => {
       o.answer = res;
-      dc.send(JSON.stringify({ t: "offer", tid, files: files.map((f) => ({ name: f.webkitRelativePath || f.name, size: f.size, type: f.type, lastModified: f.lastModified })) }));
+      dc.addEventListener("close", () => res({ lost: true }), { once: true });
+      dc.send(JSON.stringify({ t: "offer", tid, tkey, files: files.map((f) => ({ name: f.webkitRelativePath || f.name, size: f.size, type: f.type, lastModified: f.lastModified })) }));
     });
     o.answer = null;
-    if (o.cancelled) return;
-    if (!ok) { ui.state("Refusé", "err"); return; }
-    ui.state("Envoi…"); ui.start();
+    if (o.cancelled) throw finalErr("Annulé");
+    if (ans.lost) throw new Error("Connexion perdue");
+    if (!ans.ok) throw finalErr("Refusé");
+    const maxMsg = Math.min(CHUNK, conn.pc.sctp?.maxMessageSize || CHUNK);
+    const done = new Set(ans.done || []), resume = ans.resume || {};
     let sent = 0;
+    files.forEach((f, i) => { sent += done.has(i) ? f.size : Math.min(f.size, resume[i] || 0); });
+    ui.state(sent ? "Reprise…" : "Envoi…"); ui.start(sent);
     for (let i = 0; i < files.length; i++) {
+      if (done.has(i)) continue;
       const f = files[i];
-      dc.send(JSON.stringify({ t: "file", tid, i }));
-      for (let off = 0; off < f.size; off += BLOCK) {
+      const start = Math.min(f.size, resume[i] || 0);
+      dc.send(JSON.stringify({ t: "file", tid, i, offset: start }));
+      for (let off = start; off < f.size; off += BLOCK) {
         const buf = await f.slice(off, off + BLOCK).arrayBuffer();
         for (let k = 0; k < buf.byteLength; k += maxMsg) {
-          if (o.cancelled) return;
+          if (o.cancelled) throw finalErr("Annulé");
           if (dc.readyState !== "open") throw new Error("Connexion perdue");
           if (dc.bufferedAmount > HIGH_WATER) await drained(dc);
           const part = buf.slice(k, k + maxMsg);
@@ -393,16 +539,12 @@ async function sendFiles(peerId, files) {
       }
       dc.send(JSON.stringify({ t: "end", tid, i }));
     }
-    while (dc.bufferedAmount > 0 && dc.readyState === "open" && !o.cancelled) {
+    while (dc.bufferedAmount > 0 && !o.cancelled) {
+      if (dc.readyState !== "open") throw new Error("Connexion perdue");
       const d = sent - dc.bufferedAmount; ui.progress(d, total); setPeerProgress(peerId, d / total);
-      await new Promise((r) => setTimeout(r, 150));
+      await sleep(150);
     }
-    if (!o.cancelled) { ui.done("Envoyé"); haptic(25); }
-  } catch (e) {
-    ui.state(e.message || "Erreur", "err"); toast(e.message || "Erreur de transfert");
-  } finally {
-    outgoing.delete(tid); busy(-1); setPeerProgress(peerId, null);
-  }
+  } finally { outgoing.delete(tid); }
 }
 function drained(dc) {
   return new Promise((res) => {
@@ -426,9 +568,14 @@ async function sendText(peerId, text) {
 function receiveText(text, peer) {
   text = String(text || "").slice(0, 100000);
   addReceived({ id: rid(12), text, from: peer.name, at: Date.now() }, true);
-  showTextIn(text, peer.name);
   notify(`Texte de ${peer.name}`, text.slice(0, 120));
   haptic([20, 40, 20]);
+  if (settings.clipSync && peer.uid && isMyDevice(peer.uid) && navigator.clipboard?.writeText) {
+    lastClip = text; ls.set("lastClip", text);
+    navigator.clipboard.writeText(text).then(() => toast(`📋 Presse-papiers reçu de ${peer.name}`), () => showTextIn(text, peer.name));
+    return;
+  }
+  showTextIn(text, peer.name);
 }
 function linkify(t) { return esc(t).replace(/\bhttps?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`); }
 function showTextIn(text, from) {
@@ -482,6 +629,7 @@ function renderPeers() {
       <span class="nm">${esc(p.name)}</span><span class="dv">${esc(DEVICE_LABEL[p.device] || p.device)}</span>`;
   });
   existing.forEach((el) => el.remove());
+  if (typeof renderMine === "function") try { renderMine(); } catch {}
 }
 function setPeerProgress(peerId, v) {
   if (v == null) peerProgress.delete(peerId); else peerProgress.set(peerId, Math.max(0, Math.min(1, v)));
@@ -505,20 +653,23 @@ function transferItem(dir, peer, files, stateText, onCancel) {
   const total = files.reduce((a, f) => a + f.size, 0);
   el.innerHTML = `<span class="av sm">${deviceIcon(peer.device)}</span>
     <div class="info"><div class="t">${dir === "out" ? "→" : "←"} ${esc(peer.name)} · ${esc(label)}</div>
-    <div class="s"><span class="st">${esc(stateText)}</span> · ${fmtSize(total)} <span class="pc"></span></div><div class="bar"><i></i></div></div>
+    <div class="s"><span class="st">${esc(stateText)}</span> · <span class="sz">${fmtSize(total)}</span> <span class="pc"></span></div><div class="bar"><i></i></div></div>
     <div class="btns"><button class="ghost mini" title="Annuler">${I.x}</button></div>`;
   const btn = $(".btns button", el);
   btn.onclick = () => { btn.remove(); onCancel(); };
   $("#transfers").prepend(el);
-  let last = 0, t0 = 0, speed = 0, lastDone = 0, lastT = 0;
+  let last = 0, t0 = 0, speed = 0, lastDone = 0, lastT = 0, t0base = 0, totalSize = total;
   const finish = (cls) => { $(".btns", el).innerHTML = ""; el.classList.add(cls); setTimeout(() => { el.remove(); if (!$("#transfers").children.length) $("#transfersWrap").classList.add("hidden"); }, cls === "done" ? 3000 : 6000); };
   return {
-    start: () => { t0 = lastT = performance.now(); },
+    start: (base = 0) => { t0 = lastT = performance.now(); lastDone = base; t0base = base; },
+    code: (c) => { if (!c) return; let el2 = $(".code-line", el); if (!el2) { $(".info", el).insertAdjacentHTML("beforeend", '<div class="code-line"></div>'); el2 = $(".code-line", el); } el2.innerHTML = `Code de sécurité <b>${esc(c)}</b> · identique sur l'autre écran ?`; },
+    relabel: (fs) => { const t = $(".t", el); const lbl = fs.length > 1 ? `${fs.length} fichiers` : fs[0].name; t.textContent = t.textContent.replace(/·.*$/, "· " + lbl); totalSize = fs.reduce((a, f) => a + f.size, 0); $(".sz", el).textContent = fmtSize(totalSize); },
     state: (t, kind) => { $(".st", el).textContent = t; if (kind === "err") finish("err"); },
     done: (t) => {
       $(".st", el).textContent = t + " ✓"; $(".bar i", el).style.width = "100%";
       const secs = (performance.now() - (t0 || performance.now())) / 1000;
-      $(".pc", el).textContent = secs > 0.5 ? `· ${fmtSize(total / secs)}/s en moyenne` : "";
+      $(".pc", el).textContent = secs > 0.5 ? `· ${fmtSize((totalSize - t0base) / secs)}/s en moyenne` : "";
+      const cl = $(".code-line", el); if (cl) cl.remove();
       finish("done");
     },
     progress: (done, tot) => {
@@ -533,8 +684,8 @@ function transferItem(dir, peer, files, stateText, onCancel) {
   };
 }
 
-/* ================= Reçus (historique IndexedDB) ================= */
-const received = []; // {id, file?, text?, from, at, url?}
+/* ================= Reçus (historique IndexedDB, fichiers sur disque via OPFS) ================= */
+const received = []; // {id, file?, store?, text?, from, at, url?}
 let db = null;
 function openDB() {
   return new Promise((res) => {
@@ -553,22 +704,34 @@ async function saveEntry(e) {
   if (!settings.history) return;
   const rec = { id: e.id, from: e.from, at: e.at };
   if (e.text != null) rec.text = e.text;
-  else { rec.blob = e.file; rec.name = e.file.name; rec.type = e.file.type; }
+  else {
+    rec.name = e.file.name; rec.type = e.file.type; rec.lastModified = e.file.lastModified;
+    if (e.store && (await opfs()).persistent()) rec.store = e.store; else rec.blob = e.file;
+  }
   await dbTx("readwrite", (s) => s.put(rec));
   if (received.length > HISTORY_MAX) {
-    const old = received.slice(HISTORY_MAX);
+    const old = received.splice(HISTORY_MAX);
     await dbTx("readwrite", (s) => old.forEach((o) => s.delete(o.id)));
+    const o = await opfs(); old.forEach((x) => { x.store && o.remove(x.store); x.url && URL.revokeObjectURL(x.url); $(`#received .item[data-id="${x.id}"]`)?.remove(); });
   }
 }
 async function loadHistory() {
   db = await openDB();
-  if (!settings.history) return;
-  const all = (await dbTx("readonly", (s) => s.getAll())) || [];
-  all.sort((a, b) => a.at - b.at).slice(-HISTORY_MAX).forEach((r) => {
-    const e = { id: r.id, from: r.from, at: r.at };
-    if (r.text != null) e.text = r.text; else e.file = new File([r.blob], r.name, { type: r.type || "" });
-    addReceived(e, false);
-  });
+  const o = await opfs(); await o.available();
+  const keep = new Set();
+  if (settings.history) {
+    const all = (await dbTx("readonly", (s) => s.getAll())) || [];
+    for (const r of all.sort((a, b) => a.at - b.at).slice(-HISTORY_MAX)) {
+      const e = { id: r.id, from: r.from, at: r.at };
+      if (r.text != null) e.text = r.text;
+      else if (r.store) { try { e.file = await o.getFile(r.store, r.name, r.type, r.lastModified); e.store = r.store; keep.add(r.store); } catch { continue; } }
+      else e.file = new File([r.blob], r.name, { type: r.type || "" });
+      addReceived(e, false);
+    }
+  }
+  // Ménage : fichiers sur disque orphelins (hors reprises en cours)
+  for (const tk in partials) for (let i = 0; i < 1000; i++) keep.add(storeName(tk, i));
+  for (const n of await o.list().catch(() => [])) if (!keep.has(n)) o.remove(n);
 }
 function extOf(n) { const m = /\.([a-z0-9]{1,5})$/i.exec(n); return m ? m[1] : ""; }
 function addReceived(e, persist) {
@@ -577,16 +740,16 @@ function addReceived(e, persist) {
   const el = document.createElement("div"); el.className = "item"; el.dataset.id = e.id;
   if (e.text != null) {
     el.innerHTML = `<span class="thumb">${I.text}</span>
-      <div class="info"><div class="t">${esc(e.text.slice(0, 120))}</div><div class="s">Texte · ${esc(e.from)} · ${fmtAgo(e.at)}</div></div>
+      <div class="info"><div class="t">${esc(e.text.slice(0, 120))}</div><div class="s">Texte · ${esc(e.from)} · <span class="ago">${fmtAgo(e.at)}</span></div></div>
       <div class="btns"><button class="ghost mini cp" title="Copier">${I.copy}</button></div>`;
     $(".cp", el).onclick = () => copy(e.text);
     $(".thumb", el).onclick = $(".info", el).onclick = () => showTextIn(e.text, e.from);
   } else {
     const f = e.file; e.url = URL.createObjectURL(f);
-    const isImg = f.type.startsWith("image/"), isVid = f.type.startsWith("video/");
-    const thumb = isImg ? `<img class="thumb" src="${e.url}" alt="" loading="lazy">` : isVid ? `<video class="thumb" src="${e.url}#t=0.1" muted playsinline preload="metadata"></video>` : `<span class="thumb">${esc(extOf(f.name) || "fichier")}</span>`;
+    const isImg = f.type.startsWith("image/") && !isHeic(f), isVid = f.type.startsWith("video/");
+    const thumb = isImg && f.size < 30e6 ? `<img class="thumb" src="${e.url}" alt="" loading="lazy">` : isVid ? `<video class="thumb" src="${e.url}#t=0.1" muted playsinline preload="metadata"></video>` : `<span class="thumb">${esc(extOf(f.name) || "fichier")}</span>`;
     el.innerHTML = `${thumb}
-      <div class="info"><div class="t">${esc(f.name)}</div><div class="s">${fmtSize(f.size)} · ${esc(e.from)} · ${fmtAgo(e.at)}</div></div>
+      <div class="info"><div class="t">${esc(f.name)}</div><div class="s">${fmtSize(f.size)} · ${esc(e.from)} · <span class="ago">${fmtAgo(e.at)}</span></div></div>
       <div class="btns">${canShareFiles([f]) ? `<button class="ghost mini sh" title="Partager / enregistrer dans Photos">${I.share}</button>` : ""}<button class="mini dl" title="Enregistrer">${I.down}</button></div>`;
     $(".dl", el).onclick = () => download(f, e.url);
     const sh = $(".sh", el); if (sh) sh.onclick = () => shareFiles([f]);
@@ -629,21 +792,40 @@ $("#btnSaveAll").onclick = async () => {
 };
 $("#btnClear").onclick = async () => {
   if (!confirm("Effacer tous les éléments reçus de cet appareil ?")) return;
-  received.splice(0).forEach((e) => e.url && URL.revokeObjectURL(e.url));
+  const o = await opfs();
+  received.splice(0).forEach((e) => { e.url && URL.revokeObjectURL(e.url); e.store && o.remove(e.store); });
   $("#received").innerHTML = ""; renderReceivedHead();
   await dbTx("readwrite", (s) => s.clear());
 };
 
 /* ================= Choix de la cible et des contenus ================= */
-let target = null; // peerId ou "all"
+let target = null; // peerId | "all" | "mine" | { queue: uid, name, device }
 let pending = null; // { files } ou { text } en attente (partage, coller)
-const targets = () => (target === "all" ? [...allPeers().keys()] : target ? [target] : []);
+const myOnlinePeers = () => [...allPeers().values()].filter((p) => p.uid && isMyDevice(p.uid));
 function dispatchFiles(files) {
-  const t = targets(); if (!files || !files.length || !t.length) return;
+  if (!files || !files.length) return;
+  files = [...files];
+  if (target && target.queue) return queueSend(files, null, target);
+  if (target === "mine") return sendToMine(files, null);
+  const t = target === "all" ? [...allPeers().keys()] : target ? [target] : [];
   if (t.length > 1) toast(`Envoi à ${t.length} appareils`);
   t.forEach((id) => sendFiles(id, files));
 }
-function dispatchText(text) { targets().forEach((id) => sendText(id, text)); }
+function dispatchText(text) {
+  if (target && target.queue) return queueSend([], text, target);
+  if (target === "mine") return sendToMine(null, text);
+  const t = target === "all" ? [...allPeers().keys()] : target ? [target] : [];
+  t.forEach((id) => sendText(id, text));
+}
+/** Vers tous mes appareils : en direct pour ceux qui sont en ligne, via la file d'attente pour les autres. */
+function sendToMine(files, text) {
+  const online = myOnlinePeers();
+  const onlineUids = new Set(online.map((p) => p.uid));
+  online.forEach((p) => (files ? sendFiles(p.id, files) : sendText(p.id, text)));
+  const offline = myDevices.filter((d) => d.uid !== me.uid && !onlineUids.has(d.uid));
+  offline.forEach((d) => queueSend(files || [], files ? null : text, { queue: d.uid, name: d.name, device: d.device }));
+  if (!online.length && !offline.length) toast("Aucun autre appareil sur ton compte");
+}
 
 $("#peers").addEventListener("click", (e) => {
   const b = e.target.closest(".peer"); if (!b) return;
@@ -652,46 +834,233 @@ $("#peers").addEventListener("click", (e) => {
   openSendSheet();
 });
 function openSendSheet() {
-  const p = allPeers().get(target);
+  const p = typeof target === "string" ? allPeers().get(target) : null;
   if (target === "all") { $("#sendAv").innerHTML = I.share; $("#sendName").textContent = "Tous les appareils"; $("#sendSub").textContent = `${allPeers().size} appareils`; }
+  else if (target === "mine") { $("#sendAv").innerHTML = I.share; $("#sendName").textContent = "Tous mes appareils"; $("#sendSub").textContent = "En direct ou à leur prochaine connexion"; }
+  else if (target && target.queue) { $("#sendAv").innerHTML = deviceIcon(target.device); $("#sendName").textContent = target.name; $("#sendSub").textContent = "Hors ligne · livré à sa prochaine connexion"; }
   else if (p) { $("#sendAv").innerHTML = deviceIcon(p.device); $("#sendName").textContent = p.name; $("#sendSub").textContent = DEVICE_LABEL[p.device] || ""; }
+  $("#optToggle").checked = !!settings.optimize;
   $("#sheetSend").showModal();
 }
+$("#optToggle").addEventListener("change", (e) => { settings.optimize = e.target.checked; ls.set("settings", settings); });
 $("#sheetSend").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b) return; $("#sheetSend").close(); doAction(b.dataset.act); });
+let linkMode = false;
 function doAction(act) {
   const pick = { files: "#pickFiles", media: "#pickMedia", camera: "#pickCamera", folder: "#pickFolder" }[act];
   if (pick) { const inp = $(pick); inp.value = ""; inp.click(); return; }
   if (act === "text") openTextDialog();
   if (act === "clip") sendClipboard();
+  if (act === "link") openLinkDialog();
 }
-["#pickFiles", "#pickMedia", "#pickCamera", "#pickFolder"].forEach((s) => $(s).addEventListener("change", (e) => dispatchFiles(e.target.files)));
+["#pickFiles", "#pickMedia", "#pickCamera", "#pickFolder"].forEach((s) => $(s).addEventListener("change", (e) => {
+  const files = [...e.target.files]; if (!files.length) return;
+  if (linkMode) { linkMode = false; return createLink(files); }
+  dispatchFiles(files);
+}));
 function openTextDialog() {
-  const p = allPeers().get(target);
-  $("#textTo").textContent = target === "all" ? `À tous les appareils (${allPeers().size})` : p ? `À ${p.name}` : "";
+  const p = typeof target === "string" ? allPeers().get(target) : null;
+  $("#textTo").textContent = target === "all" ? `À tous les appareils (${allPeers().size})` : target === "mine" ? "À tous mes appareils" : target?.queue ? `À ${target.name} (hors ligne)` : p ? `À ${p.name}` : "";
   $("#textInput").value = ""; $("#dlgText").showModal(); setTimeout(() => $("#textInput").focus(), 50);
 }
 $("#textSend").onclick = () => { const t = $("#textInput").value; if (!t.trim()) return; $("#dlgText").close(); dispatchText(t); };
 $("#textInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#textSend").click(); });
-async function sendClipboard() {
-  try {
-    if (navigator.clipboard.read) {
+async function readClipboard() {
+  if (navigator.clipboard.read) {
+    try {
       const items = await navigator.clipboard.read(); const files = [];
       for (const it of items) {
         const img = it.types.find((t) => t.startsWith("image/"));
         if (img) { const b = await it.getType(img); files.push(new File([b], `presse-papiers-${Date.now()}.${img.split("/")[1] || "png"}`, { type: img })); }
       }
-      if (files.length) return dispatchFiles(files);
-    }
-    const t = await navigator.clipboard.readText();
-    if (t) dispatchText(t); else toast("Presse-papiers vide");
+      if (files.length) return { files };
+    } catch {}
+  }
+  const t = await navigator.clipboard.readText();
+  return t ? { text: t } : null;
+}
+async function sendClipboard() {
+  try {
+    const c = await readClipboard();
+    if (!c) return toast("Presse-papiers vide");
+    if (c.text) { lastClip = c.text; ls.set("lastClip", c.text); }
+    c.files ? dispatchFiles(c.files) : dispatchText(c.text);
   } catch { toast("Accès au presse-papiers refusé — colle le texte à la place"); openTextDialog(); }
 }
 $("#quick").addEventListener("click", (e) => {
   const b = e.target.closest("[data-quick]"); if (!b) return;
+  if (b.dataset.quick === "link") return openLinkDialog();
   const n = allPeers().size;
   if (!n) return toast("Aucun appareil visible pour l'instant");
   target = n === 1 ? [...allPeers().keys()][0] : "all";
   doAction(b.dataset.quick);
+});
+
+/* ================= Liens de téléchargement chiffrés ================= */
+let dropsP = null; const drops = () => (dropsP ??= import("/lib/drops.js"));
+function openLinkDialog() {
+  if (!auth) { openAccount("link"); return; }
+  $("#linkPw").value = ""; $("#linkMsg").value = "";
+  $("#dlgLinkOpts").showModal();
+}
+$("#linkPick").onclick = () => { $("#dlgLinkOpts").close(); linkMode = true; const inp = $("#pickFiles"); inp.value = ""; inp.click(); };
+$("#linkTextOnly").onclick = () => { if (!$("#linkMsg").value.trim()) return toast("Écris un message ou choisis des fichiers"); $("#dlgLinkOpts").close(); createLink([]); };
+async function createLink(files) {
+  const ttl = Number($("#linkTtl").value) || 24, password = $("#linkPw").value, text = $("#linkMsg").value.trim() || null;
+  const total = files.reduce((a, f) => a + f.size, 0);
+  if (total > 2 * 1024 ** 3) return toast("2 Go maximum par lien");
+  const fake = { name: "Lien", device: "appareil" };
+  const ui = transferItem("out", fake, files.length ? files : [{ name: "message", size: 0 }], "Chiffrement et envoi…", () => ctl.abort());
+  const ctl = new AbortController();
+  busy(1);
+  try {
+    const d = await drops();
+    ui.start(0);
+    const r = await d.upload(files, text, { token: auth.token, kind: "link", ttlHours: ttl, password, fromName: me.name, fromUid: me.uid, signal: ctl.signal, onProgress: (x, t) => ui.progress(x, t) });
+    ui.done("Lien créé");
+    showLink(r.url, r.expires, !!password, r.id);
+  } catch (e) { ui.state(e.message || "Erreur", "err"); toast(e.message || "Erreur"); }
+  finally { busy(-1); }
+}
+function showLink(url, expires, hasPw, id) {
+  $("#linkUrl").value = url;
+  const qr = qrcode(0, "L"); qr.addData(url); qr.make();
+  $("#linkQr").innerHTML = qr.createImgTag(3, 0);
+  const h = Math.round((expires - Date.now()) / 3600e3);
+  $("#linkInfo").textContent = `Expire dans ${h >= 24 ? Math.round(h / 24) + " jour(s)" : h + " h"}${hasPw ? " · protégé par mot de passe (à communiquer à part)" : ""} · chiffré de bout en bout.`;
+  $("#linkShare").classList.toggle("hidden", !navigator.share);
+  $("#linkShare").onclick = () => navigator.share({ title: "Fichiers Passalis", url }).catch(() => {});
+  $("#linkCopy").onclick = () => copy(url);
+  $("#linkDelete").onclick = async () => { try { await (await drops()).remove(id, auth.token); $("#dlgLink").close(); toast("Lien supprimé"); } catch (e) { toast(e.message); } };
+  $("#dlgLink").showModal();
+}
+
+/* ================= Mes appareils (compte) ================= */
+let myDevices = ls.get("myDevices", []); // [{uid, name, device, last_seen}]
+let lastClip = ls.get("lastClip", "");
+const isMyDevice = (uid) => !!uid && myDevices.some((d) => d.uid === uid);
+async function refreshDevices() {
+  if (!auth) { myDevices = []; renderMine(); return; }
+  try {
+    const r = await fetch("/api/devices", { headers: authHeaders() });
+    if (r.ok) { myDevices = (await r.json()).devices || []; ls.set("myDevices", myDevices); }
+  } catch {}
+  renderMine();
+}
+function renderMine() {
+  const wrap = $("#mineWrap");
+  const others = auth ? myDevices.filter((d) => d.uid !== me.uid) : [];
+  wrap.classList.toggle("hidden", !auth);
+  if (!auth) return;
+  const online = new Set(myOnlinePeers().map((p) => p.uid));
+  $("#mine").innerHTML = others.length
+    ? others.map((d) => `<button class="dev ${online.has(d.uid) ? "on" : ""}" data-uid="${esc(d.uid)}"><span class="av sm">${deviceIcon(d.device)}</span><span class="dn">${esc(d.name || "Appareil")}</span><span class="ds">${online.has(d.uid) ? "en ligne" : "hors ligne"}</span></button>`).join("")
+    : `<p class="muted small" style="margin:4px 14px 12px">Connecte tes autres appareils à ce compte : ils apparaîtront ici, même sur un autre réseau.</p>`;
+  $("#btnMineAll").classList.toggle("hidden", !others.length);
+  $("#vaultWarn").classList.toggle("hidden", !!ls.get("vault", null));
+}
+$("#mine").addEventListener("click", (e) => {
+  const b = e.target.closest(".dev"); if (!b) return;
+  const d = myDevices.find((x) => x.uid === b.dataset.uid); if (!d) return;
+  const p = myOnlinePeers().find((x) => x.uid === d.uid);
+  target = p ? p.id : { queue: d.uid, name: d.name, device: d.device };
+  if (!p && !ls.get("vault", null)) return toast("Reconnecte-toi une fois pour activer l'envoi hors ligne");
+  if (pending) { const q = pending; clearPending(); q.files ? dispatchFiles(q.files) : dispatchText(q.text); return; }
+  openSendSheet();
+});
+$("#btnMineAll").onclick = () => { target = "mine"; openSendSheet(); };
+$("#btnMineClip").onclick = async () => { target = "mine"; await sendClipboard(); };
+
+async function queueSend(files, text, tgt) {
+  const vault = ls.get("vault", null);
+  if (!auth || !vault) { toast("Reconnecte-toi pour activer l'envoi aux appareils hors ligne"); return openAccount(); }
+  const peerLike = { name: tgt.name + " (hors ligne)", device: tgt.device };
+  const ui = transferItem("out", peerLike, files.length ? files : [{ name: "texte", size: 0 }], "Dépôt chiffré…", () => ctl.abort());
+  const ctl = new AbortController();
+  busy(1);
+  try {
+    const prepared = await prepareFiles(files, { device: tgt.device });
+    ui.start(0);
+    await (await drops()).upload(prepared, text, { token: auth.token, kind: "queue", target: tgt.queue, ttlHours: 168, vault, fromName: me.name, fromUid: me.uid, signal: ctl.signal, onProgress: (x, t) => ui.progress(x, t) });
+    ui.done("Déposé — livré à sa prochaine connexion");
+  } catch (e) { ui.state(e.message || "Erreur", "err"); toast(e.message || "Erreur"); }
+  finally { busy(-1); }
+}
+let inboxBusy = false;
+async function pollInbox() {
+  const vault = ls.get("vault", null);
+  if (!auth || !vault || inboxBusy || document.visibilityState !== "visible") return;
+  inboxBusy = true;
+  try {
+    const r = await fetch(`/api/inbox?uid=${encodeURIComponent(me.uid)}`, { headers: authHeaders() });
+    if (!r.ok) return;
+    const { items } = await r.json();
+    if (!items.length) return;
+    const d = await drops();
+    for (const it of items) {
+      const from = (it.from_name || "Mon appareil") ;
+      let man;
+      try { const key = await d.queueKey(vault, it.id); man = await d.manifest(it.id, key);
+        const ui = man.files.length ? transferItem("in", { name: from, device: myDevices.find((x) => x.uid === it.from_uid)?.device || "appareil" }, man.files, "Réception (file d'attente)…", () => {}) : null;
+        ui && ui.start(0);
+        let done = 0; const total = man.files.reduce((a, f) => a + f.size, 0);
+        for (let n = 0; n < man.files.length; n++) {
+          const { file, store } = await d.downloadFile(it.id, key, n, man.files[n], (x) => ui.progress(done + x, total), "q");
+          done += man.files[n].size;
+          addReceived({ id: rid(12), file, store, from, at: it.created }, true);
+        }
+        if (man.text) receiveText(man.text, { name: from, uid: it.from_uid });
+        ui && ui.done("Reçu");
+      } catch (e) { console.warn(e); continue; }
+      await fetch(`/api/inbox/${it.id}/ack?uid=${encodeURIComponent(me.uid)}`, { method: "POST", headers: authHeaders() }).catch(() => {});
+      notify(`Reçu de ${from}`, man.files.length ? man.files.map((f) => f.name).join(", ") : (man.text || "").slice(0, 100));
+      haptic([20, 40, 20]);
+    }
+  } catch (e) { console.warn(e); }
+  finally { inboxBusy = false; }
+}
+setInterval(pollInbox, 45000);
+// Presse-papiers partagé : à l'ouverture de l'appli (si le navigateur l'autorise sans demander), on pousse le nouveau contenu vers mes appareils en ligne
+async function autoClipPush() {
+  if (!auth || !settings.clipSync || !navigator.permissions || !navigator.clipboard?.readText) return;
+  try {
+    const st = await navigator.permissions.query({ name: "clipboard-read" });
+    if (st.state !== "granted") return;
+    const t = await navigator.clipboard.readText();
+    if (!t || t === lastClip) return;
+    lastClip = t; ls.set("lastClip", t);
+    const peers = myOnlinePeers();
+    peers.forEach((p) => sendText(p.id, t));
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { pollInbox(); autoClipPush(); refreshDevices(); } });
+
+/* ================= Groupes permanents ================= */
+let groups = ls.get("groups", []); // [{id, name}]
+function renderGroups() {
+  $("#groupList").innerHTML = groups.length
+    ? groups.map((g) => `<div class="tr"><span>👥 ${esc(g.name)}</span><span><button class="text-btn" data-ginv="${g.id}">Inviter</button><button class="text-btn danger" data-gleave="${g.id}">Quitter</button></span></div>`).join("")
+    : `<span class="muted small">Aucun groupe. Crée-en un pour ta famille ou ton équipe : tout le monde se voit en permanence, sans code.</span>`;
+}
+function joinGroup(id, name) {
+  if (!/^[a-z0-9]{12}$/.test(id)) return;
+  if (!groups.some((g) => g.id === id)) { groups.push({ id, name: (name || "Groupe").slice(0, 40) }); ls.set("groups", groups); }
+  joinRoom("grp:" + id); renderGroups();
+}
+const groupLink = (g) => `${location.origin}/?g=${g.id}&gn=${encodeURIComponent(g.name)}`;
+$("#groupForm").onsubmit = (e) => {
+  e.preventDefault();
+  const name = $("#groupName").value.trim(); if (!name) return;
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+  joinGroup(id, name); $("#groupName").value = "";
+  const g = groups.find((x) => x.id === id);
+  if (navigator.share) navigator.share({ title: `Groupe Passalis « ${name} »`, url: groupLink(g) }).catch(() => copy(groupLink(g)));
+  else copy(groupLink(g));
+  toast("Groupe créé — lien d'invitation copié");
+};
+$("#groupList").addEventListener("click", (e) => {
+  const inv = e.target.dataset.ginv, lv = e.target.dataset.gleave;
+  if (inv) { const g = groups.find((x) => x.id === inv); if (navigator.share) navigator.share({ title: `Groupe Passalis « ${g.name} »`, url: groupLink(g) }).catch(() => copy(groupLink(g))); else copy(groupLink(g)); }
+  if (lv) { groups = groups.filter((x) => x.id !== lv); ls.set("groups", groups); leaveRoom("grp:" + lv); renderGroups(); }
 });
 
 /* ---- Contenu en attente (partage Android, coller) ---- */
@@ -755,6 +1124,7 @@ $("#btnPair").onclick = () => {
   const qr = qrcode(0, "M"); qr.addData(`${location.origin}/?c=${myCode}`); qr.make();
   $("#qr").innerHTML = qr.createImgTag(4, 0);
   $("#btnLeave").classList.toggle("hidden", codeRooms().length === 0);
+  renderGroups();
   $("#btnScan").classList.toggle("hidden", !("BarcodeDetector" in window && navigator.mediaDevices?.getUserMedia));
   $("#dlgPair").showModal();
 };
@@ -793,9 +1163,10 @@ $("#dlgPair").addEventListener("close", stopScan);
 let accMode = "login";
 function openAccount(reason) {
   if (auth) return openSettings();
-  $("#accTitle").textContent = reason === "relay" ? "Relais nécessaire" : "Compte Passalis";
+  $("#accTitle").textContent = reason === "relay" ? "Relais nécessaire" : reason === "link" ? "Compte nécessaire pour les liens" : "Compte Passalis";
   $("#accIntro").innerHTML = reason === "relay"
     ? "Cet appareil n'est pas joignable directement (réseau différent). Connecte-toi pour passer par le <b>relais sécurisé</b>. Les fichiers restent chiffrés de bout en bout."
+    : reason === "link" ? "Les liens de téléchargement sont stockés chiffrés pendant quelques heures ou jours : un compte gratuit est nécessaire pour en créer. Le destinataire, lui, n'a besoin de rien."
     : "Un compte permet d'utiliser le relais sécurisé quand les appareils ne sont pas sur le même réseau (4G, autre Wi-Fi, réseau d'entreprise). Sur le même Wi-Fi, aucun compte n'est nécessaire.";
   setAccMode(accMode); $("#accErr").classList.add("hidden");
   if (!$("#dlgAccount").open) $("#dlgAccount").showModal();
@@ -817,6 +1188,7 @@ $("#accForm").onsubmit = async (e) => {
       body: JSON.stringify({ email: $("#accEmail").value, password: $("#accPass").value, name: $("#accName").value }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.token) throw new Error(j.error || "Erreur, réessaie");
+    try { ls.set("vault", await (await drops()).vaultFromPassword($("#accEmail").value, $("#accPass").value)); } catch {}
     $("#accPass").value = "";
     setAuth({ token: j.token, user: j.user });
     $("#dlgAccount").close();
@@ -845,6 +1217,8 @@ function openSettings() {
   $("#setNotif").checked = settings.notif && "Notification" in window && Notification.permission === "granted";
   $("#setNotif").disabled = !("Notification" in window);
   $("#setHistory").checked = settings.history;
+  $("#setHeic").checked = settings.heic !== false;
+  $("#setClip").checked = !!settings.clipSync; $("#setClip").closest(".row").classList.toggle("hidden", !auth);
   renderTrusted(); renderAccount();
   const ib = $("#installBox");
   if (isStandalone()) ib.classList.add("hidden");
@@ -873,6 +1247,8 @@ $("#setSave").onclick = async () => {
     for (const r of rooms.values()) if (r.ws && r.ws.readyState === 1) r.ws.send(JSON.stringify({ type: "rename", name: n }));
   }
   settings.theme = $("#setTheme").value; settings.notif = $("#setNotif").checked;
+  settings.heic = $("#setHeic").checked; settings.clipSync = $("#setClip").checked;
+  if (settings.clipSync && navigator.permissions) navigator.clipboard?.readText?.().catch(() => {});
   const hadHistory = settings.history; settings.history = $("#setHistory").checked;
   ls.set("settings", settings); applyTheme();
   if (hadHistory && !settings.history) await dbTx("readwrite", (s) => s.clear());
@@ -887,7 +1263,10 @@ navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "sh
 renderMe(); renderPeers(); updateStatus(); updateRelayPill();
 if (auth) fetch("/api/auth/me", { headers: authHeaders() }).then((r) => { if (r.status === 401) setAuth(null, true); }).catch(() => {});
 joinRoom("local");
-if (auth) joinRoom("account");
+if (auth) { joinRoom("account"); refreshDevices(); }
+groups.forEach((g) => joinRoom("grp:" + g.id));
+{ const qs = new URLSearchParams(location.search); const g = qs.get("g");
+  if (g && /^[a-z0-9]{12}$/.test(g)) { joinGroup(g, qs.get("gn") || "Groupe"); history.replaceState(null, "", "/"); toast(`Groupe « ${qs.get("gn") || "Groupe"} » rejoint`); } }
 // L'IP publique peut être en IPv4 sur un appareil et en IPv6 sur l'autre : on rejoint aussi les deux familles
 (async () => {
   const get = (u) => Promise.race([fetch(u, { cache: "no-store" }).then((r) => r.text()), new Promise((_, rej) => setTimeout(rej, 4000))]).then((t) => t.trim()).catch(() => null);
@@ -899,8 +1278,8 @@ const qc = new URLSearchParams(location.search).get("c");
 if (qc && /^\d{6}$/.test(qc)) { joinRoom(qc); history.replaceState(null, "", "/"); toast(`Appairage avec le code ${qc}…`); }
 if (myCode) joinRoom(myCode);
 if (new URLSearchParams(location.search).has("pair")) { history.replaceState(null, "", "/"); $("#btnPair").click(); }
-loadHistory().then(loadShared);
-setInterval(() => $$("#received .item .s").forEach((s, i) => { const e = received[i]; if (e) s.textContent = s.textContent.replace(/(à l'instant|il y a [^·]+|\d+ \S+\.?)$/, fmtAgo(e.at)); }), 60000);
+loadHistory().then(loadShared).then(pollInbox);
+setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
 
-window.__passalis = { me, allPeers, sendFiles, sendText, conns };
+window.__passalis = { me, allPeers, sendFiles, sendText, conns, received };
 })();

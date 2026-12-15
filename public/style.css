@@ -173,3 +173,22 @@ button.pill{border:0;cursor:pointer;font-family:inherit}
 .accountbox{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg2);border-radius:14px;padding:10px 12px;font-weight:400}
 .accountbox .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}
 .accountbox button{padding:.45em .9em;font-size:.82rem;flex:none}
+
+.seccode{background:var(--bg2);border-radius:14px;padding:10px 12px;margin:0 0 10px;font-size:.85rem;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.seccode b{font-size:1.25rem;letter-spacing:.15em}
+.seccode small{width:100%;color:var(--muted)}
+.code-line{font-size:.75rem;color:var(--muted);margin-top:4px}
+.code-line b{font-size:.95rem;letter-spacing:.1em;color:var(--ink)}
+.mine{display:flex;gap:10px;overflow-x:auto;padding:4px 14px 14px;scrollbar-width:none}
+.mine::-webkit-scrollbar{display:none}
+.dev{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:86px;max-width:96px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:10px 6px;font-weight:500;position:relative}
+.dev .av{opacity:.55;filter:grayscale(.6)}
+.dev.on .av{opacity:1;filter:none}
+.dev .dn{font-size:.78rem;font-weight:650;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev .ds{font-size:.68rem;color:var(--muted)}
+.dev.on .ds{color:var(--ok)}
+.row.opt{margin:14px 2px 0}
+#linkUrl{font-size:.8rem}
+.panel-actions{display:flex;gap:2px}
+.panel-head h3{white-space:nowrap}
+.panel-actions .text-btn{white-space:nowrap}

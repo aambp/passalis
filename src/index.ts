@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { handleAuth, userFromRequest } from "./auth";
+import { handleDrops, purgeExpired, touchDevice } from "./drops";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -8,6 +9,7 @@ export interface Env {
   TURN_KEY_API_TOKEN?: string;
   AUTH_SECRET?: string;
   DB: D1Database;
+  DROPS: R2Bucket;
 }
 
 type Peer = { id: string; uid: string; name: string; device: string; slot?: string };
@@ -46,12 +48,15 @@ export default {
       else if (CODE_RE.test(room)) key = "code:" + room;
       // Autre famille d'adresse du même appareil (IPv4 <-> IPv6) détectée côté client
       else if (/^net:[0-9a-f:.]{3,39}$/i.test(room)) key = ipKey(room.slice(4));
+      // Groupe permanent (famille, équipe…) : salon partagé via un lien d'invitation
+      else if (/^grp:[a-z0-9]{12}$/.test(room)) key = room;
       // Tous les appareils connectés au même compte
       else if (room === "account") {
         const token = url.searchParams.get("token") || "";
         const u = await userFromRequest(new Request(req.url, { headers: { Authorization: `Bearer ${token}` } }), env);
         if (!u) return new Response("non connecté", { status: 401 });
         key = "user:" + u.id;
+        await touchDevice(env, u, url.searchParams.get("uid") || "", url.searchParams.get("name") || "", url.searchParams.get("device") || "");
       }
       if (!key) return new Response("salle invalide", { status: 400 });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(key));
@@ -59,6 +64,9 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/auth/")) return handleAuth(req, env, url.pathname);
+    if (/^\/api\/(drops|inbox|devices)(\/|$)/.test(url.pathname)) return handleDrops(req, env, url);
+    // Page de téléchargement d'un lien
+    if (/^\/d\/[a-z0-9]{20}$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL("/d", url), req));
 
     if (url.pathname === "/api/ice") {
       const stun = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
@@ -86,6 +94,10 @@ export default {
 
     if (url.pathname.startsWith("/api/")) return new Response("Introuvable", { status: 404 });
     return env.ASSETS.fetch(req);
+  },
+
+  async scheduled(_c: ScheduledController, env: Env) {
+    await purgeExpired(env);
   },
 } satisfies ExportedHandler<Env>;
 

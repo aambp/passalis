@@ -5,7 +5,7 @@ compatibility_date = "2026-11-01"
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/share-target"]
+run_worker_first = ["/api/*", "/share-target", "/d/*"]
 
 [[durable_objects.bindings]]
 name = "ROOMS"
@@ -26,3 +26,12 @@ database_name = "passalis-db"
 database_id = "676d6cbb-7699-4123-a0c0-53d40eaf80d5"
 
 # Secrets : AUTH_SECRET (signature des sessions), TURN_KEY_ID, TURN_KEY_API_TOKEN
+
+# Liens de téléchargement et file d'attente « Mes appareils » (contenu chiffré bout en bout)
+[[r2_buckets]]
+binding = "DROPS"
+bucket_name = "passalis-drops"
+
+# Purge des dépôts expirés
+[triggers]
+crons = ["17 * * * *"]

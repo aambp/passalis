@@ -1,5 +1,5 @@
-const VERSION = "passalis-v4";
-const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/vendor/qrcode.js", "/logo.svg", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
+const VERSION = "passalis-v5";
+const SHELL = ["/", "/style.css", "/app.js", "/vendor/qrcode.js", "/lib/opfs.js", "/lib/opfs-worker.js", "/lib/drops.js", "/logo.svg", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
