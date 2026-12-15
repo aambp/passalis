@@ -7,7 +7,7 @@ export interface Env {
   TURN_KEY_API_TOKEN?: string;
 }
 
-type Peer = { id: string; name: string; device: string };
+type Peer = { id: string; uid: string; name: string; device: string };
 
 const ID_RE = /^[a-zA-Z0-9_-]{4,40}$/;
 const CODE_RE = /^\d{6}$/;
@@ -78,6 +78,7 @@ export class Room extends DurableObject<Env> {
     const url = new URL(req.url);
     const peer: Peer = {
       id: url.searchParams.get("id")!,
+      uid: (url.searchParams.get("uid") || "").slice(0, 40),
       name: (url.searchParams.get("name") || "Appareil").slice(0, 40),
       device: (url.searchParams.get("device") || "other").slice(0, 20),
     };

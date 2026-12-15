@@ -1,4 +1,4 @@
-const VERSION = "passalis-v1";
+const VERSION = "passalis-v2";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/vendor/qrcode.js", "/logo.svg", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -17,8 +17,10 @@ self.addEventListener("fetch", (e) => {
         const form = await e.request.formData();
         const cache = await caches.open("passalis-share");
         let i = 0;
+        const text = [form.get("title"), form.get("text"), form.get("url")].filter((x) => typeof x === "string" && x).join("\n");
+        if (text) await cache.put(`/shared/${Date.now()}-t`, new Response(text, { headers: { "x-kind": "text" } }));
         for (const f of form.getAll("files")) {
-          if (!(f instanceof File)) continue;
+          if (!(f instanceof File) || !f.size) continue;
           await cache.put(`/shared/${Date.now()}-${i++}`, new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "x-name": encodeURIComponent(f.name) } }));
         }
       } catch {}
@@ -34,4 +36,10 @@ self.addEventListener("fetch", (e) => {
       return res;
     }).catch(() => caches.match(e.request).then((r) => r || caches.match("/")))
   );
+});
+
+// Clic sur une notification : ramener l'appli au premier plan
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => (cs[0] ? cs[0].focus() : self.clients.openWindow("/"))));
 });

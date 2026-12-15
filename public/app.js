@@ -1,25 +1,32 @@
-/* Passalis — transfert de fichiers P2P (WebRTC) entre iPhone, Android et ordinateurs. */
+/* Passalis — transfert P2P (WebRTC) entre iPhone, Android et ordinateurs. AMN Conseil. */
 (() => {
 "use strict";
 
-const $ = (s) => document.querySelector(s);
-const CHUNK = 64 * 1024;          // taille d'un message DataChannel
-const BLOCK = 1024 * 1024;        // lecture disque par blocs de 1 Mo
-const HIGH_WATER = 8 * 1024 * 1024;
-const LOW_WATER = 1024 * 1024;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const CHUNK = 64 * 1024, BLOCK = 1024 * 1024, HIGH_WATER = 8 * 1024 * 1024, LOW_WATER = 1024 * 1024;
+const HISTORY_MAX = 60;
 
-/* ---------- Identité ---------- */
+/* ================= Stockage local ================= */
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem("ps-" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("ps-" + k, JSON.stringify(v)); } catch {} },
+};
 const rid = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+
+/* ================= Identité ================= */
 const me = {
   id: sessionStorage.getItem("ps-id") || rid(),
-  name: localStorage.getItem("ps-name") || randomName(),
+  uid: ls.get("uid", null) || rid(16),
+  name: ls.get("name", null) || randomName(),
   device: detectDevice(),
 };
-sessionStorage.setItem("ps-id", me.id);
-localStorage.setItem("ps-name", me.name);
+sessionStorage.setItem("ps-id", me.id); ls.set("uid", me.uid); ls.set("name", me.name);
+const settings = Object.assign({ theme: "auto", notif: false, history: true }, ls.get("settings", {}));
+let trusted = ls.get("trusted", {}); // uid -> nom
 
 function randomName() {
-  const a = ["Renard", "Faucon", "Lynx", "Panda", "Loutre", "Hibou", "Dauphin", "Koala", "Ours", "Tigre", "Lièvre", "Héron", "Gazelle", "Phoque", "Castor", "Fennec"];
+  const a = ["Renard", "Faucon", "Lynx", "Panda", "Loutre", "Hibou", "Dauphin", "Koala", "Ours", "Tigre", "Lièvre", "Héron", "Gazelle", "Phoque", "Castor", "Fennec", "Colibri", "Orque"];
   const c = ["bleu", "vert", "doré", "rouge", "turquoise", "argenté", "corail", "indigo", "orange", "ivoire", "pourpre", "émeraude"];
   const r = (l) => l[Math.floor(Math.random() * l.length)];
   return `${r(a)} ${r(c)}`;
@@ -35,12 +42,21 @@ function detectDevice() {
   return "appareil";
 }
 const DEVICE_LABEL = { iphone: "iPhone", ipad: "iPad", android: "Android", tablette: "Tablette", mac: "Mac", windows: "PC Windows", linux: "Linux", appareil: "Appareil" };
-const ICON_PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>';
-const ICON_TABLET = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>';
-const ICON_PC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M1.5 20h21"/></svg>';
-const deviceIcon = (d) => (d === "iphone" || d === "android" ? ICON_PHONE : d === "ipad" || d === "tablette" ? ICON_TABLET : ICON_PC);
+const I = {
+  phone: '<svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.5h3"/></svg>',
+  tablet: '<svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.8"/><path d="M10.5 18.5h3"/></svg>',
+  pc: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M1.5 20h21"/></svg>',
+  file: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  text: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+};
+const deviceIcon = (d) => (d === "iphone" || d === "android" ? I.phone : d === "ipad" || d === "tablette" ? I.tablet : I.pc);
 
-/* ---------- Utilitaires UI ---------- */
+/* ================= Utilitaires UI ================= */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function fmtSize(b) {
   if (b < 1024) return b + " o";
@@ -48,58 +64,67 @@ function fmtSize(b) {
   do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
   return (b < 10 ? b.toFixed(1) : Math.round(b)) + " " + u[i];
 }
-let toastT;
-function toast(msg, ms = 3200) {
-  const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), ms);
+function fmtTime(s) {
+  if (!isFinite(s) || s < 0) return "";
+  if (s < 60) return Math.ceil(s) + " s";
+  if (s < 3600) return Math.floor(s / 60) + " min " + String(Math.round(s % 60)).padStart(2, "0");
+  return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min";
 }
-document.addEventListener("click", (e) => { if (e.target.matches("[data-close]")) e.target.closest("dialog").close(); });
+function fmtAgo(t) {
+  const d = (Date.now() - t) / 1000;
+  if (d < 60) return "à l'instant";
+  if (d < 3600) return `il y a ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `il y a ${Math.floor(d / 3600)} h`;
+  return new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+}
+function toast(msg, ms = 3200) {
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
+  $("#toasts").append(t); setTimeout(() => t.remove(), ms);
+}
+const haptic = (p = 15) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+document.addEventListener("click", (e) => { const c = e.target.closest("[data-close]"); if (c) c.closest("dialog").close(); });
+// Fermer une feuille en touchant le fond
+document.addEventListener("click", (e) => { if (e.target.tagName === "DIALOG" && e.target.classList.contains("sheet")) e.target.close(); });
+function applyTheme() { if (settings.theme === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = settings.theme; }
+applyTheme();
 
-/* ---------- Wake lock (évite la mise en veille pendant un transfert) ---------- */
+/* ================= Wake lock ================= */
 let wakeLock = null, activeTransfers = 0;
 async function busy(delta) {
-  activeTransfers += delta;
+  activeTransfers = Math.max(0, activeTransfers + delta);
   try {
-    if (activeTransfers > 0 && !wakeLock && navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen");
-    if (activeTransfers <= 0 && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    if (activeTransfers > 0 && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
+    if (activeTransfers === 0 && wakeLock) { await wakeLock.release(); wakeLock = null; }
   } catch {}
 }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && activeTransfers > 0) { wakeLock = null; busy(0); } });
 
-/* ---------- Signalisation (WebSocket vers le Worker) ---------- */
-const rooms = new Map(); // room -> { ws, peers: Map, retry }
+/* ================= Signalisation ================= */
+const rooms = new Map();
 const wsBase = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/ws";
 
 function joinRoom(room) {
   if (rooms.has(room)) return;
-  const r = { ws: null, peers: new Map(), retry: 0, timer: null, ping: null };
-  rooms.set(room, r);
+  rooms.set(room, { ws: null, peers: new Map(), retry: 0, timer: null, ping: null });
   connectRoom(room);
 }
 function leaveRoom(room) {
   const r = rooms.get(room); if (!r) return;
-  rooms.delete(room);
-  clearTimeout(r.timer); clearInterval(r.ping);
+  rooms.delete(room); clearTimeout(r.timer); clearInterval(r.ping);
   try { r.ws && r.ws.close(); } catch {}
   renderPeers();
 }
 function connectRoom(room) {
   const r = rooms.get(room); if (!r) return;
-  const q = new URLSearchParams({ room, id: me.id, name: me.name, device: me.device });
+  const q = new URLSearchParams({ room, id: me.id, uid: me.uid, name: me.name, device: me.device });
   const ws = new WebSocket(`${wsBase}?${q}`);
   r.ws = ws;
-  ws.onopen = () => {
-    r.retry = 0; updateStatus();
-    clearInterval(r.ping); r.ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25000);
-  };
+  ws.onopen = () => { r.retry = 0; updateStatus(); clearInterval(r.ping); r.ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25000); };
   ws.onmessage = (ev) => {
     if (ev.data === "pong") return;
     let m; try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.type === "peers") {
-      r.peers = new Map(m.peers.map((p) => [p.id, p]));
-      renderPeers();
-    } else if (m.type === "signal") {
-      onSignal(m.from, m.data);
-    }
+    if (m.type === "peers") { r.peers = new Map(m.peers.map((p) => [p.id, p])); renderPeers(); }
+    else if (m.type === "signal") onSignal(m.from, m.data);
   };
   ws.onclose = () => {
     clearInterval(r.ping);
@@ -114,40 +139,31 @@ function allPeers() {
   return m;
 }
 function signal(to, data) {
-  for (const r of rooms.values()) {
-    if (r.peers.has(to) && r.ws && r.ws.readyState === 1) { r.ws.send(JSON.stringify({ type: "signal", to, data })); return true; }
-  }
+  for (const r of rooms.values()) if (r.peers.has(to) && r.ws && r.ws.readyState === 1) { r.ws.send(JSON.stringify({ type: "signal", to, data })); return true; }
   return false;
 }
 function updateStatus() {
   const online = [...rooms.values()].some((r) => r.ws && r.ws.readyState === 1);
-  const s = $("#status"); s.textContent = online ? "en ligne" : "hors ligne"; s.classList.toggle("off", !online);
+  const s = $("#status"); s.classList.toggle("off", !online);
+  $("span", s).textContent = online ? "En ligne" : navigator.onLine ? "Connexion…" : "Hors ligne";
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
-  for (const [room, r] of rooms) if (!r.ws || r.ws.readyState > 1) { clearTimeout(r.timer); r.retry = 0; connectRoom(room); }
-});
+addEventListener("online", () => reconnectAll());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reconnectAll(); });
+function reconnectAll() { for (const [room, r] of rooms) if (!r.ws || r.ws.readyState > 1) { clearTimeout(r.timer); r.retry = 0; connectRoom(room); } }
 
-/* ---------- WebRTC ---------- */
+/* ================= WebRTC ================= */
 let iceCache = null;
 async function iceServers() {
   if (iceCache && Date.now() - iceCache.at < 3600e3) return iceCache.servers;
-  try {
-    const j = await (await fetch("/api/ice")).json();
-    iceCache = { at: Date.now(), servers: j.iceServers };
-  } catch { iceCache = { at: Date.now(), servers: [{ urls: "stun:stun.cloudflare.com:3478" }] }; }
+  try { const j = await (await fetch("/api/ice")).json(); iceCache = { at: Date.now(), servers: j.iceServers }; }
+  catch { iceCache = { at: Date.now(), servers: [{ urls: "stun:stun.cloudflare.com:3478" }] }; }
   return iceCache.servers;
 }
-
-const conns = new Map(); // peerId -> Conn
-
+const conns = new Map();
 class Conn {
   constructor(peerId, ice) {
-    this.peerId = peerId;
-    this.sid = rid(8);
-    this.remoteSid = null;
-    this.polite = me.id > peerId;
-    this.makingOffer = false; this.ignoreOffer = false;
+    this.peerId = peerId; this.sid = rid(8); this.remoteSid = null;
+    this.polite = me.id > peerId; this.makingOffer = false; this.ignoreOffer = false;
     this.dc = null; this.waiters = [];
     const pc = (this.pc = new RTCPeerConnection({ iceServers: ice }));
     pc.onicecandidate = (e) => e.candidate && this.send({ candidate: e.candidate });
@@ -156,9 +172,7 @@ class Conn {
       catch (e) { console.warn(e); } finally { this.makingOffer = false; }
     };
     pc.ondatachannel = (e) => this.setup(e.channel);
-    pc.onconnectionstatechange = () => {
-      if (["failed", "closed"].includes(pc.connectionState)) this.destroy();
-    };
+    pc.onconnectionstatechange = () => { if (["failed", "closed"].includes(pc.connectionState)) this.destroy(); };
   }
   send(data) { signal(this.peerId, { ...data, sid: this.sid }); }
   async onSignal({ description, candidate }) {
@@ -176,9 +190,7 @@ class Conn {
     } catch (e) { console.warn(e); }
   }
   setup(ch) {
-    ch.binaryType = "arraybuffer";
-    ch.bufferedAmountLowThreshold = LOW_WATER;
-    ch._rx = null;
+    ch.binaryType = "arraybuffer"; ch.bufferedAmountLowThreshold = LOW_WATER; ch._rx = null;
     ch.onmessage = (e) => onChannelMessage(this, ch, e.data);
     ch.onopen = () => { if (!this.dc || this.dc.readyState !== "open") this.dc = ch; this.waiters.splice(0).forEach((w) => w.res(ch)); };
     ch.onclose = () => { if (this.dc === ch) this.dc = null; failRx(ch); };
@@ -199,16 +211,10 @@ class Conn {
     try { this.pc.close(); } catch {}
   }
 }
-
 async function getConn(peerId) {
-  let c = conns.get(peerId);
-  if (c) return c;
-  c = new Conn(peerId, await iceServers());
-  conns.set(peerId, c);
-  return c;
+  let c = conns.get(peerId); if (c) return c;
+  c = new Conn(peerId, await iceServers()); conns.set(peerId, c); return c;
 }
-
-// Les messages d'un même pair sont traités dans l'ordre (offre avant candidats ICE)
 const sigQueues = new Map();
 function onSignal(from, data) {
   const q = (sigQueues.get(from) || Promise.resolve()).then(() => handleSignal(from, data)).catch((e) => console.warn(e));
@@ -216,114 +222,132 @@ function onSignal(from, data) {
 }
 async function handleSignal(from, data) {
   let c = conns.get(from);
-  // Le pair a recréé sa connexion : on repart de zéro
   if (c && c.remoteSid && data.sid !== c.remoteSid) {
-    if (data.description && data.description.type === "offer") { c.destroy(); c = null; }
-    else return;
+    if (data.description && data.description.type === "offer") { c.destroy(); c = null; } else return;
   }
   if (!c) c = await getConn(from);
   if (!c.remoteSid) c.remoteSid = data.sid;
   await c.onSignal(data);
 }
 
-/* ---------- Protocole de transfert ----------
-   texte JSON : {t:"offer",tid,files[]} {t:"answer",tid,ok} {t:"file",tid,i} {t:"end",tid,i} {t:"cancel",tid}
-   binaire    : morceaux du fichier en cours                                                          */
-const outgoing = new Map(); // tid -> { answer:fn, cancelled }
-const incoming = new Map(); // tid -> state
+/* ================= Protocole =================
+   JSON : offer / answer / file / end / cancel / text      binaire : morceaux du fichier en cours */
+const outgoing = new Map(), incoming = new Map();
+const peerProgress = new Map(); // peerId -> 0..1 (anneau sur l'avatar)
 
 function onChannelMessage(conn, ch, data) {
   if (typeof data !== "string") {
     const rx = ch._rx; if (!rx) return;
-    rx.parts.push(data); rx.got += data.byteLength; rx.st.done += data.byteLength;
-    rx.st.ui.progress(rx.st.done, rx.st.total);
+    rx.parts.push(data); rx.st.done += data.byteLength;
+    rx.st.ui.progress(rx.st.done, rx.st.total); setPeerProgress(conn.peerId, rx.st.done / rx.st.total);
     return;
   }
   let m; try { m = JSON.parse(data); } catch { return; }
-  if (m.t === "offer") return askIncoming(conn, ch, m);
-  if (m.t === "answer") return outgoing.get(m.tid)?.answer(m.ok);
-  if (m.t === "cancel") {
-    const o = outgoing.get(m.tid); if (o) { o.cancelled = true; o.answer && o.answer(false); }
-    const st = incoming.get(m.tid); if (st) { st.ui.state("Annulé par l'expéditeur"); endIncoming(m.tid, ch); }
-    return;
+  const peer = allPeers().get(conn.peerId) || { name: "Un appareil", device: "appareil" };
+  switch (m.t) {
+    case "offer": return askIncoming(conn, ch, m, peer);
+    case "answer": return outgoing.get(m.tid)?.answer(m.ok);
+    case "text": return receiveText(m.text, peer);
+    case "cancel": {
+      const o = outgoing.get(m.tid); if (o) { o.cancelled = true; o.answer && o.answer(false); o.ui?.state("Annulé par le destinataire", "err"); }
+      const st = incoming.get(m.tid); if (st) { st.ui.state("Annulé par l'expéditeur", "err"); endIncoming(m.tid, ch, conn.peerId); }
+      return;
+    }
   }
   const st = incoming.get(m.tid); if (!st) return;
-  if (m.t === "file") { ch._rx = { st, i: m.i, parts: [], got: 0 }; }
+  if (m.t === "file") ch._rx = { st, i: m.i, parts: [] };
   else if (m.t === "end" && ch._rx && ch._rx.st === st) {
     const meta = st.files[m.i];
     const file = new File(ch._rx.parts, meta.name, { type: meta.type || "application/octet-stream", lastModified: meta.lastModified || Date.now() });
     ch._rx = null;
-    addReceived(file, st.from);
-    if (m.i === st.files.length - 1) { st.ui.state("Reçu ✓"); st.ui.progress(1, 1); setTimeout(() => st.ui.remove(), 2500); endIncoming(m.tid, ch); }
+    addReceived({ id: rid(12), file, from: st.from, at: Date.now() }, true);
+    if (m.i === st.files.length - 1) {
+      st.ui.done("Reçu"); endIncoming(m.tid, ch, conn.peerId); haptic([20, 40, 20]);
+      notify(`${st.files.length > 1 ? st.files.length + " fichiers reçus" : "Fichier reçu"} de ${st.from}`, st.files.map((f) => f.name).join(", "));
+    }
   }
 }
-function endIncoming(tid, ch) { if (incoming.delete(tid)) busy(-1); if (ch._rx && ch._rx.st.tid === tid) ch._rx = null; }
-function failRx(ch) {
-  for (const [tid, st] of incoming) if (st.ch === ch) { st.ui.state("Connexion perdue"); endIncoming(tid, ch); }
+function endIncoming(tid, ch, peerId) {
+  if (incoming.delete(tid)) busy(-1);
+  if (ch._rx && ch._rx.st.tid === tid) ch._rx = null;
+  setPeerProgress(peerId, null);
 }
+function failRx(ch) { for (const [tid, st] of incoming) if (st.ch === ch) { st.ui.state("Connexion perdue", "err"); endIncoming(tid, ch, st.peerId); } }
 
-/* File d'attente des demandes entrantes (une boîte de dialogue à la fois) */
+/* ---- Demandes entrantes ---- */
 const askQueue = [];
-function askIncoming(conn, ch, m) {
-  askQueue.push({ conn, ch, m });
+function askIncoming(conn, ch, m, peer) {
+  const total = m.files.reduce((a, f) => a + f.size, 0);
+  if (peer.uid && trusted[peer.uid]) return acceptIncoming(conn, ch, m, peer, total);
+  askQueue.push({ conn, ch, m, peer, total });
   if (askQueue.length === 1) showAsk();
+  notify(`${peer.name} veut t'envoyer ${m.files.length > 1 ? m.files.length + " fichiers" : "un fichier"}`, `${fmtSize(total)} · touche pour répondre`);
+}
+function acceptIncoming(conn, ch, m, peer, total) {
+  const ui = transferItem("in", peer, m.files, "Réception…", () => {
+    try { ch.send(JSON.stringify({ t: "cancel", tid: m.tid })); } catch {}
+    ui.state("Annulé", "err"); endIncoming(m.tid, ch, conn.peerId);
+  });
+  incoming.set(m.tid, { tid: m.tid, files: m.files, total, done: 0, ui, ch, from: peer.name, peerId: conn.peerId });
+  busy(1);
+  ch.send(JSON.stringify({ t: "answer", tid: m.tid, ok: true }));
 }
 function showAsk() {
   const q = askQueue[0]; if (!q) return;
-  const { conn, ch, m } = q;
-  const peer = allPeers().get(conn.peerId) || { name: "Un appareil" };
-  const total = m.files.reduce((a, f) => a + f.size, 0);
-  $("#inTitle").textContent = `${peer.name} veut t'envoyer ${m.files.length > 1 ? m.files.length + " fichiers" : "un fichier"} (${fmtSize(total)})`;
-  $("#inFiles").innerHTML = m.files.map((f) => `<li><span>${esc(f.name)}</span><span>${fmtSize(f.size)}</span></li>`).join("");
+  const { conn, ch, m, peer, total } = q;
+  $("#inAv").innerHTML = deviceIcon(peer.device);
+  $("#inTitle").textContent = `${peer.name} veut t'envoyer ${m.files.length > 1 ? m.files.length + " fichiers" : "un fichier"}`;
+  $("#inSub").textContent = `${fmtSize(total)} · ${DEVICE_LABEL[peer.device] || ""}`;
+  $("#inFiles").innerHTML = m.files.slice(0, 200).map((f) => `<li><span>${esc(f.name)}</span><span>${fmtSize(f.size)}</span></li>`).join("") + (m.files.length > 200 ? `<li><span>… et ${m.files.length - 200} autres</span><span></span></li>` : "");
+  $("#inTrust").checked = false;
+  $("#inTrust").parentElement.classList.toggle("hidden", !peer.uid);
   const dlg = $("#dlgIncoming");
   const done = (ok) => {
-    dlg.close(); $("#inYes").onclick = $("#inNo").onclick = null;
+    dlg.onclose = null; if (dlg.open) dlg.close();
     if (ch.readyState === "open") {
       if (ok) {
-        const ui = transferItem(`De ${peer.name}`, m.files, "Réception…", () => { ch.send(JSON.stringify({ t: "cancel", tid: m.tid })); ui.state("Annulé"); endIncoming(m.tid, ch); setTimeout(() => ui.remove(), 1500); });
-        incoming.set(m.tid, { tid: m.tid, files: m.files, total, done: 0, ui, ch, from: peer.name });
-        busy(1);
-      }
-      ch.send(JSON.stringify({ t: "answer", tid: m.tid, ok }));
+        if ($("#inTrust").checked && peer.uid) { trusted[peer.uid] = peer.name; ls.set("trusted", trusted); renderPeers(); }
+        acceptIncoming(conn, ch, m, peer, total);
+      } else ch.send(JSON.stringify({ t: "answer", tid: m.tid, ok: false }));
     }
     askQueue.shift(); showAsk();
   };
   $("#inYes").onclick = () => done(true);
   $("#inNo").onclick = () => done(false);
-  dlg.oncancel = (e) => { e.preventDefault(); done(false); };
+  dlg.onclose = () => done(false);
   if (!dlg.open) dlg.showModal();
-  if (navigator.vibrate) navigator.vibrate(120);
+  haptic([30, 60, 30]);
 }
 
+/* ---- Envoi ---- */
 async function sendFiles(peerId, files) {
-  files = [...files].filter((f) => f && f.size >= 0);
+  files = [...files].filter(Boolean);
   if (!files.length) return;
-  const peer = allPeers().get(peerId) || { name: "appareil" };
+  const peer = allPeers().get(peerId) || { name: "appareil", device: "appareil" };
   const total = files.reduce((a, f) => a + f.size, 0);
   const tid = rid(12);
-  const o = { cancelled: false, answer: null };
+  const o = { cancelled: false, answer: null, ui: null };
   outgoing.set(tid, o);
   let dc;
-  const ui = transferItem(`Vers ${peer.name}`, files, "Connexion…", () => {
+  const ui = (o.ui = transferItem("out", peer, files, "Connexion…", () => {
     o.cancelled = true; o.answer && o.answer(false);
     try { dc && dc.send(JSON.stringify({ t: "cancel", tid })); } catch {}
-    ui.state("Annulé"); setTimeout(() => ui.remove(), 1500);
-  });
+    ui.state("Annulé", "err"); setPeerProgress(peerId, null);
+  }));
   busy(1);
   try {
     const conn = await getConn(peerId);
-    try { dc = await conn.channel(); }
-    catch { throw new Error("Connexion impossible avec " + peer.name + " (réseaux trop restrictifs ?)"); }
+    try { dc = await conn.channel(); } catch { throw new Error(`Connexion impossible avec ${peer.name}`); }
     const maxMsg = Math.min(CHUNK, conn.pc.sctp?.maxMessageSize || CHUNK);
     ui.state(`En attente de ${peer.name}…`);
     const ok = await new Promise((res) => {
       o.answer = res;
-      dc.send(JSON.stringify({ t: "offer", tid, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type, lastModified: f.lastModified })) }));
+      dc.send(JSON.stringify({ t: "offer", tid, files: files.map((f) => ({ name: f.webkitRelativePath || f.name, size: f.size, type: f.type, lastModified: f.lastModified })) }));
     });
     o.answer = null;
     if (o.cancelled) return;
-    if (!ok) { ui.state("Refusé"); setTimeout(() => ui.remove(), 2500); return; }
-    ui.state("Envoi…");
+    if (!ok) { ui.state("Refusé", "err"); return; }
+    ui.state("Envoi…"); ui.start();
     let sent = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
@@ -337,16 +361,19 @@ async function sendFiles(peerId, files) {
           const part = buf.slice(k, k + maxMsg);
           dc.send(part); sent += part.byteLength;
         }
-        ui.progress(sent - dc.bufferedAmount, total);
+        const d = sent - dc.bufferedAmount; ui.progress(d, total); setPeerProgress(peerId, d / total);
       }
       dc.send(JSON.stringify({ t: "end", tid, i }));
     }
-    while (dc.bufferedAmount > 0 && dc.readyState === "open") { ui.progress(sent - dc.bufferedAmount, total); await new Promise((r) => setTimeout(r, 150)); }
-    ui.progress(1, 1); ui.state("Envoyé ✓"); setTimeout(() => ui.remove(), 2500);
+    while (dc.bufferedAmount > 0 && dc.readyState === "open" && !o.cancelled) {
+      const d = sent - dc.bufferedAmount; ui.progress(d, total); setPeerProgress(peerId, d / total);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (!o.cancelled) { ui.done("Envoyé"); haptic(25); }
   } catch (e) {
-    ui.state(e.message || "Erreur"); toast(e.message || "Erreur de transfert");
+    ui.state(e.message || "Erreur", "err"); toast(e.message || "Erreur de transfert");
   } finally {
-    outgoing.delete(tid); busy(-1);
+    outgoing.delete(tid); busy(-1); setPeerProgress(peerId, null);
   }
 }
 function drained(dc) {
@@ -355,157 +382,437 @@ function drained(dc) {
     dc.addEventListener("bufferedamountlow", h); dc.addEventListener("close", h);
   });
 }
+async function sendText(peerId, text) {
+  const peer = allPeers().get(peerId) || { name: "appareil" };
+  try {
+    const conn = await getConn(peerId);
+    const dc = await conn.channel();
+    dc.send(JSON.stringify({ t: "text", text }));
+    toast(`Texte envoyé à ${peer.name}`); haptic(20);
+  } catch { toast(`Connexion impossible avec ${peer.name}`); }
+}
+function receiveText(text, peer) {
+  text = String(text || "").slice(0, 100000);
+  addReceived({ id: rid(12), text, from: peer.name, at: Date.now() }, true);
+  showTextIn(text, peer.name);
+  notify(`Texte de ${peer.name}`, text.slice(0, 120));
+  haptic([20, 40, 20]);
+}
+function linkify(t) { return esc(t).replace(/\bhttps?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`); }
+function showTextIn(text, from) {
+  $("#textInTitle").textContent = `Texte de ${from}`;
+  $("#textInBody").innerHTML = linkify(text);
+  $("#textInCopy").onclick = () => copy(text);
+  if (!$("#dlgTextIn").open) $("#dlgTextIn").showModal();
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copié ✓"); }
+  catch { const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("Copié ✓"); }
+}
 
-/* ---------- Rendu ---------- */
+/* ================= Notifications ================= */
+async function notify(title, body) {
+  if (document.visibilityState === "visible" || !settings.notif || !("Notification" in window) || Notification.permission !== "granted") return;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const opt = { body, icon: "/icon-192.png", badge: "/icon-192.png", tag: "passalis", renotify: true };
+    if (reg) reg.showNotification(title, opt); else new Notification(title, opt);
+  } catch {}
+}
+
+/* ================= Rendu des appareils ================= */
 function renderPeers() {
   const box = $("#peers");
   const peers = [...allPeers().values()].sort((a, b) => a.name.localeCompare(b.name));
-  $("#empty").classList.toggle("hidden", peers.length > 0);
-  box.innerHTML = peers.map((p) => `
-    <button class="peer" data-id="${esc(p.id)}" title="Envoyer à ${esc(p.name)}">
-      <span class="av">${deviceIcon(p.device)}</span>
-      <span class="nm">${esc(p.name)}</span><span class="dv">${esc(DEVICE_LABEL[p.device] || p.device)}</span>
-    </button>`).join("");
+  const n = peers.length;
+  $("#hint").innerHTML = n
+    ? `Touche un appareil pour lui envoyer quelque chose${n > 1 ? " · les raccourcis envoient à <b>tous</b>" : ""}.`
+    : `Recherche des appareils… Ouvre <b>Passalis</b> sur un autre appareil du même Wi-Fi, ou touche <b>Appairer</b>.`;
+  $("#netInfo").textContent = n ? `${n} appareil${n > 1 ? "s" : ""} visible${n > 1 ? "s" : ""}` : "";
+  const existing = new Map($$(".peer", box).map((el) => [el.dataset.id, el]));
+  peers.forEach((p, i) => {
+    const inner = n > 8 && i >= 8;
+    const ringN = n > 8 ? (inner ? n - 8 : 8) : n;
+    const idx = inner ? i - 8 : i;
+    const start = ringN === 1 ? -Math.PI / 2 : -Math.PI / 2 + Math.PI / ringN;
+    const ang = start + (idx / ringN) * Math.PI * 2 + (inner ? Math.PI / ringN : 0);
+    const r = inner ? 26 : 39;
+    let el = existing.get(p.id);
+    if (!el) { el = document.createElement("button"); el.className = "peer"; el.dataset.id = p.id; box.append(el); }
+    existing.delete(p.id);
+    el.style.left = 50 + r * Math.cos(ang) + "%";
+    el.style.top = 50 + r * Math.sin(ang) + "%";
+    el.title = `Envoyer à ${p.name}`;
+    const prog = peerProgress.get(p.id);
+    el.innerHTML = `<span class="av">${deviceIcon(p.device)}</span>
+      ${prog != null ? `<svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" stroke-dasharray="188.5" stroke-dashoffset="${188.5 * (1 - prog)}"/></svg>` : ""}
+      ${p.uid && trusted[p.uid] ? `<span class="trusted-dot" title="Appareil de confiance">${I.check}</span>` : ""}
+      <span class="nm">${esc(p.name)}</span><span class="dv">${esc(DEVICE_LABEL[p.device] || p.device)}</span>`;
+  });
+  existing.forEach((el) => el.remove());
+}
+function setPeerProgress(peerId, v) {
+  if (v == null) peerProgress.delete(peerId); else peerProgress.set(peerId, Math.max(0, Math.min(1, v)));
+  const el = $(`.peer[data-id="${CSS.escape(peerId)}"]`); if (!el) return;
+  let ring = $(".ring", el);
+  if (v == null) { ring && ring.remove(); return; }
+  if (!ring) { el.querySelector(".av").insertAdjacentHTML("afterend", '<svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" stroke-dasharray="188.5" stroke-dashoffset="188.5"/></svg>'); ring = $(".ring", el); }
+  ring.firstElementChild.setAttribute("stroke-dashoffset", 188.5 * (1 - peerProgress.get(peerId)));
+}
+function renderMe() {
+  $("#meAv").innerHTML = deviceIcon(me.device);
+  $("#meName").textContent = me.name;
+  $("#meDevice").textContent = "Toi · " + (DEVICE_LABEL[me.device] || "");
 }
 
-function transferItem(title, files, stateText, onCancel) {
-  const el = document.createElement("div");
-  el.className = "item";
-  const label = files.length > 1 ? `${files.length} fichiers` : files[0].name;
+/* ================= Liste des transferts ================= */
+function transferItem(dir, peer, files, stateText, onCancel) {
+  $("#transfersWrap").classList.remove("hidden");
+  const el = document.createElement("div"); el.className = "item";
+  const label = files.length > 1 ? `${files.length} fichiers` : (files[0].webkitRelativePath || files[0].name);
   const total = files.reduce((a, f) => a + f.size, 0);
-  el.innerHTML = `<div class="info"><div class="t">${esc(title)} — ${esc(label)}</div><div class="s"><span class="st">${esc(stateText)}</span> · ${fmtSize(total)} <span class="pc"></span></div><div class="bar"><i></i></div></div><div class="btns"><button class="ghost">Annuler</button></div>`;
-  const btn = el.querySelector("button");
+  el.innerHTML = `<span class="av sm">${deviceIcon(peer.device)}</span>
+    <div class="info"><div class="t">${dir === "out" ? "→" : "←"} ${esc(peer.name)} · ${esc(label)}</div>
+    <div class="s"><span class="st">${esc(stateText)}</span> · ${fmtSize(total)} <span class="pc"></span></div><div class="bar"><i></i></div></div>
+    <div class="btns"><button class="ghost mini" title="Annuler">${I.x}</button></div>`;
+  const btn = $(".btns button", el);
   btn.onclick = () => { btn.remove(); onCancel(); };
   $("#transfers").prepend(el);
-  let last = 0;
+  let last = 0, t0 = 0, speed = 0, lastDone = 0, lastT = 0;
+  const finish = (cls) => { $(".btns", el).innerHTML = ""; el.classList.add(cls); setTimeout(() => { el.remove(); if (!$("#transfers").children.length) $("#transfersWrap").classList.add("hidden"); }, cls === "done" ? 3000 : 6000); };
   return {
-    state: (t) => { el.querySelector(".st").textContent = t; if (/✓|Refusé|Annulé|perdue|Erreur|impossible/.test(t)) el.querySelector(".btns").innerHTML = ""; },
-    progress: (done, tot) => {
-      const now = performance.now(); if (now - last < 100 && done < tot) return; last = now;
-      const p = tot ? Math.max(0, Math.min(100, (done / tot) * 100)) : 100;
-      el.querySelector(".bar i").style.width = p + "%";
-      el.querySelector(".pc").textContent = "· " + Math.floor(p) + " %";
+    start: () => { t0 = lastT = performance.now(); },
+    state: (t, kind) => { $(".st", el).textContent = t; if (kind === "err") finish("err"); },
+    done: (t) => {
+      $(".st", el).textContent = t + " ✓"; $(".bar i", el).style.width = "100%";
+      const secs = (performance.now() - (t0 || performance.now())) / 1000;
+      $(".pc", el).textContent = secs > 0.5 ? `· ${fmtSize(total / secs)}/s en moyenne` : "";
+      finish("done");
     },
-    remove: () => el.remove(),
+    progress: (done, tot) => {
+      const now = performance.now(); if (!t0) t0 = lastT = now;
+      if (now - last < 200 && done < tot) return;
+      if (now - lastT > 300) { const inst = ((done - lastDone) / (now - lastT)) * 1000; speed = speed ? speed * 0.7 + inst * 0.3 : inst; lastDone = done; lastT = now; }
+      last = now;
+      const p = tot ? Math.max(0, Math.min(100, (done / tot) * 100)) : 100;
+      $(".bar i", el).style.width = p + "%";
+      $(".pc", el).textContent = `· ${Math.floor(p)} %` + (speed > 0 ? ` · ${fmtSize(speed)}/s · reste ${fmtTime((tot - done) / speed)}` : "");
+    },
   };
 }
 
-const canShareFiles = (files) => { try { return !!(navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
-function addReceived(file, from) {
-  const url = URL.createObjectURL(file);
-  const el = document.createElement("div");
-  el.className = "item";
-  const isImg = file.type.startsWith("image/");
-  el.innerHTML = `${isImg ? `<img class="thumb" src="${url}" alt="">` : `<span class="thumb"></span>`}
-    <div class="info"><div class="t">${esc(file.name)}</div><div class="s">${fmtSize(file.size)} · de ${esc(from)}</div></div>
-    <div class="btns">${canShareFiles([file]) ? '<button class="ghost sh">Partager</button>' : ""}<a download="${esc(file.name)}" href="${url}"><button>Enregistrer</button></a></div>`;
-  const sh = el.querySelector(".sh");
-  if (sh) sh.onclick = () => navigator.share({ files: [file] }).catch(() => {});
-  $("#received").prepend(el);
-  if (navigator.vibrate) navigator.vibrate(60);
+/* ================= Reçus (historique IndexedDB) ================= */
+const received = []; // {id, file?, text?, from, at, url?}
+let db = null;
+function openDB() {
+  return new Promise((res) => {
+    try {
+      const r = indexedDB.open("passalis", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("received", { keyPath: "id" });
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+    } catch { res(null); }
+  });
 }
+function dbTx(mode, fn) {
+  if (!db) return Promise.resolve();
+  return new Promise((res) => { try { const tx = db.transaction("received", mode); const r = fn(tx.objectStore("received")); tx.oncomplete = () => res(r && r.result); tx.onerror = () => res(); } catch { res(); } });
+}
+async function saveEntry(e) {
+  if (!settings.history) return;
+  const rec = { id: e.id, from: e.from, at: e.at };
+  if (e.text != null) rec.text = e.text;
+  else { rec.blob = e.file; rec.name = e.file.name; rec.type = e.file.type; }
+  await dbTx("readwrite", (s) => s.put(rec));
+  if (received.length > HISTORY_MAX) {
+    const old = received.slice(HISTORY_MAX);
+    await dbTx("readwrite", (s) => old.forEach((o) => s.delete(o.id)));
+  }
+}
+async function loadHistory() {
+  db = await openDB();
+  if (!settings.history) return;
+  const all = (await dbTx("readonly", (s) => s.getAll())) || [];
+  all.sort((a, b) => a.at - b.at).slice(-HISTORY_MAX).forEach((r) => {
+    const e = { id: r.id, from: r.from, at: r.at };
+    if (r.text != null) e.text = r.text; else e.file = new File([r.blob], r.name, { type: r.type || "" });
+    addReceived(e, false);
+  });
+}
+function extOf(n) { const m = /\.([a-z0-9]{1,5})$/i.exec(n); return m ? m[1] : ""; }
+function addReceived(e, persist) {
+  received.unshift(e);
+  if (persist) saveEntry(e);
+  const el = document.createElement("div"); el.className = "item"; el.dataset.id = e.id;
+  if (e.text != null) {
+    el.innerHTML = `<span class="thumb">${I.text}</span>
+      <div class="info"><div class="t">${esc(e.text.slice(0, 120))}</div><div class="s">Texte · ${esc(e.from)} · ${fmtAgo(e.at)}</div></div>
+      <div class="btns"><button class="ghost mini cp" title="Copier">${I.copy}</button></div>`;
+    $(".cp", el).onclick = () => copy(e.text);
+    $(".thumb", el).onclick = $(".info", el).onclick = () => showTextIn(e.text, e.from);
+  } else {
+    const f = e.file; e.url = URL.createObjectURL(f);
+    const isImg = f.type.startsWith("image/"), isVid = f.type.startsWith("video/");
+    const thumb = isImg ? `<img class="thumb" src="${e.url}" alt="" loading="lazy">` : isVid ? `<video class="thumb" src="${e.url}#t=0.1" muted playsinline preload="metadata"></video>` : `<span class="thumb">${esc(extOf(f.name) || "fichier")}</span>`;
+    el.innerHTML = `${thumb}
+      <div class="info"><div class="t">${esc(f.name)}</div><div class="s">${fmtSize(f.size)} · ${esc(e.from)} · ${fmtAgo(e.at)}</div></div>
+      <div class="btns">${canShareFiles([f]) ? `<button class="ghost mini sh" title="Partager / enregistrer dans Photos">${I.share}</button>` : ""}<button class="mini dl" title="Enregistrer">${I.down}</button></div>`;
+    $(".dl", el).onclick = () => download(f, e.url);
+    const sh = $(".sh", el); if (sh) sh.onclick = () => shareFiles([f]);
+    $(".thumb", el).onclick = () => view(e);
+  }
+  $("#received").prepend(el);
+  renderReceivedHead();
+}
+function renderReceivedHead() {
+  $("#receivedWrap").classList.toggle("hidden", received.length === 0);
+  $("#recvCount").textContent = received.length ? `(${received.length})` : "";
+  $("#btnSaveAll").classList.toggle("hidden", !received.some((e) => e.file));
+}
+const canShareFiles = (files) => { try { return !!(navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
+async function shareFiles(files) { try { await navigator.share({ files }); } catch (e) { if (e.name !== "AbortError") toast("Partage impossible"); } }
+function download(file, url) {
+  const a = document.createElement("a");
+  a.href = url || URL.createObjectURL(file); a.download = file.name.split("/").pop(); a.rel = "noopener";
+  document.body.append(a); a.click(); a.remove();
+}
+function view(e) {
+  const f = e.file, body = $("#viewBody");
+  if (f.type.startsWith("image/")) body.innerHTML = `<img src="${e.url}" alt="">`;
+  else if (f.type.startsWith("video/")) body.innerHTML = `<video src="${e.url}" controls autoplay playsinline></video>`;
+  else if (f.type.startsWith("audio/")) body.innerHTML = `<audio src="${e.url}" controls autoplay></audio>`;
+  else if (f.type === "application/pdf" || f.type.startsWith("text/")) { window.open(e.url, "_blank"); return; }
+  else { download(f, e.url); return; }
+  $("#viewName").textContent = f.name;
+  $("#viewBtns").innerHTML = `${canShareFiles([f]) ? `<button class="ghost mini vsh">${I.share}</button>` : ""}<button class="mini vdl">${I.down}</button>`;
+  $(".vdl", $("#viewBtns")).onclick = () => download(f, e.url);
+  const vs = $(".vsh", $("#viewBtns")); if (vs) vs.onclick = () => shareFiles([f]);
+  $("#dlgView").showModal();
+}
+$("#dlgView").addEventListener("close", () => { $("#viewBody").innerHTML = ""; });
+$("#btnSaveAll").onclick = async () => {
+  const files = received.filter((e) => e.file).map((e) => e.file);
+  if (!files.length) return;
+  if (canShareFiles(files) && matchMedia("(hover:none)").matches) return shareFiles(files);
+  for (const e of received.filter((x) => x.file)) { download(e.file, e.url); await new Promise((r) => setTimeout(r, 350)); }
+};
+$("#btnClear").onclick = async () => {
+  if (!confirm("Effacer tous les éléments reçus de cet appareil ?")) return;
+  received.splice(0).forEach((e) => e.url && URL.revokeObjectURL(e.url));
+  $("#received").innerHTML = ""; renderReceivedHead();
+  await dbTx("readwrite", (s) => s.clear());
+};
 
-/* ---------- Choix des fichiers / glisser-déposer ---------- */
-let pendingFiles = null; // fichiers reçus via le menu Partager d'Android
-let pickTarget = null;
+/* ================= Choix de la cible et des contenus ================= */
+let target = null; // peerId ou "all"
+let pending = null; // { files } ou { text } en attente (partage, coller)
+const targets = () => (target === "all" ? [...allPeers().keys()] : target ? [target] : []);
+function dispatchFiles(files) {
+  const t = targets(); if (!files || !files.length || !t.length) return;
+  if (t.length > 1) toast(`Envoi à ${t.length} appareils`);
+  t.forEach((id) => sendFiles(id, files));
+}
+function dispatchText(text) { targets().forEach((id) => sendText(id, text)); }
+
 $("#peers").addEventListener("click", (e) => {
   const b = e.target.closest(".peer"); if (!b) return;
-  if (pendingFiles) { const f = pendingFiles; clearPending(); sendFiles(b.dataset.id, f); return; }
-  pickTarget = b.dataset.id;
-  $("#filePick").value = ""; $("#filePick").click();
+  haptic(10); target = b.dataset.id;
+  if (pending) { const p = pending; clearPending(); p.files ? dispatchFiles(p.files) : dispatchText(p.text); return; }
+  openSendSheet();
 });
-$("#filePick").addEventListener("change", (e) => { if (pickTarget && e.target.files.length) sendFiles(pickTarget, e.target.files); pickTarget = null; });
+function openSendSheet() {
+  const p = allPeers().get(target);
+  if (target === "all") { $("#sendAv").innerHTML = I.share; $("#sendName").textContent = "Tous les appareils"; $("#sendSub").textContent = `${allPeers().size} appareils`; }
+  else if (p) { $("#sendAv").innerHTML = deviceIcon(p.device); $("#sendName").textContent = p.name; $("#sendSub").textContent = DEVICE_LABEL[p.device] || ""; }
+  $("#sheetSend").showModal();
+}
+$("#sheetSend").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b) return; $("#sheetSend").close(); doAction(b.dataset.act); });
+function doAction(act) {
+  const pick = { files: "#pickFiles", media: "#pickMedia", camera: "#pickCamera", folder: "#pickFolder" }[act];
+  if (pick) { const inp = $(pick); inp.value = ""; inp.click(); return; }
+  if (act === "text") openTextDialog();
+  if (act === "clip") sendClipboard();
+}
+["#pickFiles", "#pickMedia", "#pickCamera", "#pickFolder"].forEach((s) => $(s).addEventListener("change", (e) => dispatchFiles(e.target.files)));
+function openTextDialog() {
+  const p = allPeers().get(target);
+  $("#textTo").textContent = target === "all" ? `À tous les appareils (${allPeers().size})` : p ? `À ${p.name}` : "";
+  $("#textInput").value = ""; $("#dlgText").showModal(); setTimeout(() => $("#textInput").focus(), 50);
+}
+$("#textSend").onclick = () => { const t = $("#textInput").value; if (!t.trim()) return; $("#dlgText").close(); dispatchText(t); };
+$("#textInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#textSend").click(); });
+async function sendClipboard() {
+  try {
+    if (navigator.clipboard.read) {
+      const items = await navigator.clipboard.read(); const files = [];
+      for (const it of items) {
+        const img = it.types.find((t) => t.startsWith("image/"));
+        if (img) { const b = await it.getType(img); files.push(new File([b], `presse-papiers-${Date.now()}.${img.split("/")[1] || "png"}`, { type: img })); }
+      }
+      if (files.length) return dispatchFiles(files);
+    }
+    const t = await navigator.clipboard.readText();
+    if (t) dispatchText(t); else toast("Presse-papiers vide");
+  } catch { toast("Accès au presse-papiers refusé — colle le texte à la place"); openTextDialog(); }
+}
+$("#quick").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-quick]"); if (!b) return;
+  const n = allPeers().size;
+  if (!n) return toast("Aucun appareil visible pour l'instant");
+  target = n === 1 ? [...allPeers().keys()][0] : "all";
+  doAction(b.dataset.quick);
+});
 
-let dragDepth = 0;
-addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
-addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
-addEventListener("dragover", (e) => {
-  e.preventDefault();
-  document.querySelectorAll(".peer.drop").forEach((x) => x.classList.remove("drop"));
-  e.target.closest?.(".peer")?.classList.add("drop");
+/* ---- Contenu en attente (partage Android, coller) ---- */
+function setPending(p) {
+  pending = p;
+  const b = $("#pendingBanner");
+  const what = p.files ? (p.files.length > 1 ? `${p.files.length} fichiers` : esc(p.files[0].name)) : "Un texte";
+  b.innerHTML = `<span class="av sm">${p.files ? I.file : I.text}</span><div class="info"><b>${what}</b> prêt à envoyer<div class="muted small">Touche un appareil${allPeers().size > 1 ? " ou « Tous »" : ""}</div></div>${allPeers().size > 1 ? '<button class="mini all" title="Envoyer à tous">Tous</button>' : ""}<button class="ghost mini cl">${I.x}</button>`;
+  $(".cl", b).onclick = clearPending;
+  const all = $(".all", b); if (all) all.onclick = () => { target = "all"; const q = pending; clearPending(); q.files ? dispatchFiles(q.files) : dispatchText(q.text); };
+  b.classList.remove("hidden");
+}
+function clearPending() { pending = null; $("#pendingBanner").classList.add("hidden"); }
+document.addEventListener("paste", (e) => {
+  if (e.target.closest("input,textarea")) return;
+  const files = [...(e.clipboardData?.files || [])];
+  const text = e.clipboardData?.getData("text");
+  if (files.length) setPending({ files }); else if (text) setPending({ text });
 });
-addEventListener("drop", (e) => {
-  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
-  document.querySelectorAll(".peer.drop").forEach((x) => x.classList.remove("drop"));
-  const files = e.dataTransfer?.files; if (!files || !files.length) return;
-  const b = e.target.closest?.(".peer");
-  const peers = [...allPeers().keys()];
-  if (b) sendFiles(b.dataset.id, files);
-  else if (peers.length === 1) sendFiles(peers[0], files);
-  else toast(peers.length ? "Dépose les fichiers sur un appareil" : "Aucun appareil connecté");
-});
-
-/* ---------- Partage depuis une autre appli (share_target) ---------- */
 async function loadShared() {
-  if (!new URLSearchParams(location.search).has("shared")) return;
+  const qs = new URLSearchParams(location.search);
+  if (!qs.has("shared")) return;
   history.replaceState(null, "", "/");
   try {
     const cache = await caches.open("passalis-share");
-    const reqs = await cache.keys(); const files = [];
-    for (const r of reqs) {
+    const files = []; let text = "";
+    for (const r of await cache.keys()) {
       const res = await cache.match(r);
-      files.push(new File([await res.blob()], decodeURIComponent(res.headers.get("x-name") || "fichier"), { type: res.headers.get("content-type") || "" }));
+      if (res.headers.get("x-kind") === "text") text = await res.text();
+      else files.push(new File([await res.blob()], decodeURIComponent(res.headers.get("x-name") || "fichier"), { type: res.headers.get("content-type") || "" }));
       await cache.delete(r);
     }
-    if (!files.length) return;
-    pendingFiles = files;
-    const b = $("#sharedBanner");
-    b.innerHTML = `<span><b>${files.length > 1 ? files.length + " fichiers prêts" : esc(files[0].name)}</b> — touche un appareil pour l'envoyer.</span><button class="ghost">Annuler</button>`;
-    b.querySelector("button").onclick = clearPending;
-    b.classList.remove("hidden");
+    if (files.length) setPending({ files }); else if (text) setPending({ text });
   } catch (e) { console.warn(e); }
 }
-function clearPending() { pendingFiles = null; $("#sharedBanner").classList.add("hidden"); }
 
-/* ---------- Appairage par code ---------- */
+/* ---- Glisser-déposer ---- */
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $("#dropzone").classList.remove("hidden"); });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("#dropzone").classList.add("hidden"); } });
+addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); $$(".peer.drop").forEach((x) => x.classList.remove("drop")); e.target.closest?.(".peer")?.classList.add("drop"); });
+addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; $("#dropzone").classList.add("hidden"); $$(".peer.drop").forEach((x) => x.classList.remove("drop"));
+  const files = e.dataTransfer.files; if (!files.length) return;
+  const b = e.target.closest?.(".peer");
+  if (!allPeers().size) return setPending({ files: [...files] });
+  target = b ? b.dataset.id : allPeers().size === 1 ? [...allPeers().keys()][0] : "all";
+  dispatchFiles(files);
+});
+
+/* ================= Appairage ================= */
 let myCode = sessionStorage.getItem("ps-code");
-function genCode() { return String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)); }
-function codeRooms() { return [...rooms.keys()].filter((r) => r !== "local"); }
-function refreshPairDialog() {
-  $("#btnLeave").classList.toggle("hidden", codeRooms().length === 0);
-}
+const genCode = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+const codeRooms = () => [...rooms.keys()].filter((r) => r !== "local");
 $("#btnPair").onclick = () => {
   if (!myCode) { myCode = genCode(); sessionStorage.setItem("ps-code", myCode); }
   joinRoom(myCode);
-  $("#myCode").textContent = myCode;
+  $("#myCode").textContent = myCode.replace(/(\d{3})(\d{3})/, "$1 $2");
   const qr = qrcode(0, "M"); qr.addData(`${location.origin}/?c=${myCode}`); qr.make();
-  $("#qr").innerHTML = qr.createImgTag(4, 8);
-  refreshPairDialog();
+  $("#qr").innerHTML = qr.createImgTag(4, 0);
+  $("#btnLeave").classList.toggle("hidden", codeRooms().length === 0);
+  $("#btnScan").classList.toggle("hidden", !("BarcodeDetector" in window && navigator.mediaDevices?.getUserMedia));
   $("#dlgPair").showModal();
 };
-$("#joinForm").onsubmit = (e) => {
-  e.preventDefault();
-  const c = $("#joinCode").value.replace(/\D/g, "");
-  if (c.length !== 6) return toast("Le code fait 6 chiffres");
-  joinRoom(c); $("#joinCode").value = ""; $("#dlgPair").close();
-  toast("Code " + c + " rejoint — l'appareil va apparaître");
+$("#btnCopyLink").onclick = () => copy(`${location.origin}/?c=${myCode}`);
+function joinCode(c) {
+  if (!/^\d{6}$/.test(c)) return toast("Le code fait 6 chiffres");
+  if (c === myCode) return toast("C'est ton propre code : saisis-le sur l'autre appareil");
+  joinRoom(c); toast(`Code ${c} rejoint — l'appareil va apparaître`);
+}
+$("#joinForm").onsubmit = (e) => { e.preventDefault(); const c = $("#joinCode").value.replace(/\D/g, ""); $("#joinCode").value = ""; $("#dlgPair").close(); joinCode(c); };
+$("#btnLeave").onclick = () => { codeRooms().forEach(leaveRoom); myCode = null; sessionStorage.removeItem("ps-code"); $("#dlgPair").close(); toast("Appairage arrêté"); };
+let scanStream = null;
+$("#btnScan").onclick = async () => {
+  const v = $("#scanVideo");
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    v.srcObject = scanStream; v.classList.remove("hidden"); await v.play();
+    const det = new BarcodeDetector({ formats: ["qr_code"] });
+    const loop = async () => {
+      if (!scanStream) return;
+      try {
+        const codes = await det.detect(v);
+        const raw = codes[0]?.rawValue;
+        const m = raw && /[?&]c=(\d{6})/.exec(raw);
+        if (m) { stopScan(); $("#dlgPair").close(); haptic(30); return joinCode(m[1]); }
+      } catch {}
+      requestAnimationFrame(loop);
+    };
+    loop();
+  } catch { toast("Caméra indisponible"); }
 };
-$("#btnLeave").onclick = () => {
-  codeRooms().forEach(leaveRoom); myCode = null; sessionStorage.removeItem("ps-code");
-  $("#dlgPair").close(); toast("Appairage par code arrêté");
+function stopScan() { scanStream?.getTracks().forEach((t) => t.stop()); scanStream = null; $("#scanVideo").classList.add("hidden"); }
+$("#dlgPair").addEventListener("close", stopScan);
+
+/* ================= Réglages ================= */
+let installEvt = null;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; });
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+function openSettings() {
+  $("#setName").value = me.name; $("#setTheme").value = settings.theme;
+  $("#setNotif").checked = settings.notif && "Notification" in window && Notification.permission === "granted";
+  $("#setNotif").disabled = !("Notification" in window);
+  $("#setHistory").checked = settings.history;
+  renderTrusted();
+  const ib = $("#installBox");
+  if (isStandalone()) ib.classList.add("hidden");
+  else if (installEvt) { ib.innerHTML = `<span>Installer Passalis comme une appli</span><button class="mini" id="btnInstall" style="width:auto;padding:0 14px">Installer</button>`; ib.classList.remove("hidden"); $("#btnInstall").onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; ib.classList.add("hidden"); }; }
+  else if (/iphone|ipad/.test(me.device)) { ib.innerHTML = `<span>Pour l'installer : bouton <b>Partager</b> de Safari → <b>Sur l'écran d'accueil</b>.</span>`; ib.classList.remove("hidden"); }
+  else ib.classList.add("hidden");
+  $("#dlgSettings").showModal();
+}
+function renderTrusted() {
+  const ids = Object.keys(trusted);
+  $("#trustedList").innerHTML = ids.length ? ids.map((u) => `<div class="tr"><span>${esc(trusted[u])}</span><button class="text-btn danger" data-untrust="${esc(u)}">Retirer</button></div>`).join("") : `<span class="muted small">Aucun. Coche « Toujours accepter » lors d'une réception.</span>`;
+}
+$("#trustedList").addEventListener("click", (e) => { const u = e.target.dataset.untrust; if (!u) return; delete trusted[u]; ls.set("trusted", trusted); renderTrusted(); renderPeers(); });
+$("#btnSettings").onclick = openSettings;
+$("#meNode").onclick = openSettings;
+$("#setNotif").addEventListener("change", async (e) => {
+  if (e.target.checked && Notification.permission !== "granted") {
+    const p = await Notification.requestPermission();
+    if (p !== "granted") { e.target.checked = false; toast("Notifications refusées par le navigateur"); }
+  }
+});
+$("#setSave").onclick = async () => {
+  const n = $("#setName").value.trim().slice(0, 40);
+  if (n && n !== me.name) {
+    me.name = n; ls.set("name", n); renderMe();
+    for (const r of rooms.values()) if (r.ws && r.ws.readyState === 1) r.ws.send(JSON.stringify({ type: "rename", name: n }));
+  }
+  settings.theme = $("#setTheme").value; settings.notif = $("#setNotif").checked;
+  const hadHistory = settings.history; settings.history = $("#setHistory").checked;
+  ls.set("settings", settings); applyTheme();
+  if (hadHistory && !settings.history) await dbTx("readwrite", (s) => s.clear());
+  if (!hadHistory && settings.history) for (const e of [...received].reverse()) await saveEntry(e);
+  $("#dlgSettings").close(); toast("Réglages enregistrés");
 };
 
-/* ---------- Nom de l'appareil ---------- */
-function renderMe() { $("#myName").textContent = me.name; }
-$("#myName").onclick = () => { $("#nameInput").value = me.name; $("#dlgName").showModal(); };
-$("#nameForm").onsubmit = (e) => {
-  e.preventDefault();
-  const n = $("#nameInput").value.trim().slice(0, 40); if (!n) return;
-  me.name = n; localStorage.setItem("ps-name", n); renderMe();
-  for (const r of rooms.values()) if (r.ws && r.ws.readyState === 1) r.ws.send(JSON.stringify({ type: "rename", name: n }));
-  $("#dlgName").close();
-};
-
-/* ---------- Démarrage ---------- */
+/* ================= Démarrage ================= */
 if (!window.RTCPeerConnection) toast("Ce navigateur ne gère pas WebRTC : utilise Safari, Chrome ou Firefox.", 8000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-renderMe(); renderPeers();
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "shared") loadShared(); });
+renderMe(); renderPeers(); updateStatus();
 joinRoom("local");
 const qc = new URLSearchParams(location.search).get("c");
-if (qc && /^\d{6}$/.test(qc)) { joinRoom(qc); history.replaceState(null, "", "/"); toast("Appairage avec le code " + qc + "…"); }
+if (qc && /^\d{6}$/.test(qc)) { joinRoom(qc); history.replaceState(null, "", "/"); toast(`Appairage avec le code ${qc}…`); }
 if (myCode) joinRoom(myCode);
-loadShared();
+if (new URLSearchParams(location.search).has("pair")) { history.replaceState(null, "", "/"); $("#btnPair").click(); }
+loadHistory().then(loadShared);
+setInterval(() => $$("#received .item .s").forEach((s, i) => { const e = received[i]; if (e) s.textContent = s.textContent.replace(/(à l'instant|il y a [^·]+|\d+ \S+\.?)$/, fmtAgo(e.at)); }), 60000);
 
-// Exposé pour les tests
-window.__passalis = { me, allPeers, sendFiles, conns };
+window.__passalis = { me, allPeers, sendFiles, sendText, conns };
 })();

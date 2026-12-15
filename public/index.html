@@ -2,69 +2,177 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Passalis — transfert de fichiers</title>
-<meta name="description" content="Envoie des fichiers entre iPhone, Android et ordinateur, sans câble ni compte.">
-<meta name="theme-color" content="#22407f">
+<meta name="description" content="Envoie des fichiers, photos et textes entre iPhone, Android et ordinateur, sans câble ni compte.">
+<meta name="theme-color" content="#f4f7fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1328" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Passalis">
+<meta property="og:title" content="Passalis">
+<meta property="og:description" content="Transfert de fichiers entre iPhone, Android et ordinateur.">
+<meta property="og:image" content="/icon-512.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
+<div class="bg-glow"></div>
+
+<header class="topbar">
   <div class="brand"><img src="/logo.svg" alt=""><span>Passalis</span></div>
-  <button id="btnPair" class="ghost">Appairer</button>
+  <div class="top-actions">
+    <button id="btnPair" class="icon-btn" aria-label="Appairer un appareil" title="Appairer">
+      <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2zM16 16h2v2h-2z" class="fill"/></svg>
+    </button>
+    <button id="btnSettings" class="icon-btn" aria-label="Réglages" title="Réglages">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
 </header>
 
 <main>
-  <div id="sharedBanner" class="banner hidden"></div>
+  <div id="pendingBanner" class="banner hidden"></div>
 
-  <section class="radar">
-    <div class="pulse"></div><div class="pulse d2"></div>
+  <section class="stage" id="stage">
+    <div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div>
+    <div class="wave"></div><div class="wave w2"></div>
+    <button class="me-node" id="meNode" title="Ton appareil">
+      <span class="av me-av" id="meAv"></span>
+      <span class="nm" id="meName"></span>
+      <span class="dv" id="meDevice"></span>
+    </button>
     <div id="peers" class="peers"></div>
-    <p id="empty" class="empty">Ouvre Passalis sur un autre appareil connecté au même Wi-Fi,<br>ou utilise <b>Appairer</b> pour le relier avec un code.</p>
   </section>
 
-  <section id="transfers" class="list"></section>
-  <section id="received" class="list"></section>
+  <p id="hint" class="hint">Recherche des appareils… Ouvre <b>Passalis</b> sur un autre appareil du même Wi-Fi, ou touche <b>Appairer</b>.</p>
+
+  <div class="quick" id="quick">
+    <button class="chip" data-quick="files"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>Fichiers</button>
+    <button class="chip" data-quick="media"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>Photos</button>
+    <button class="chip" data-quick="text"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Texte</button>
+    <button class="chip" data-quick="clip"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="4" rx="1"/><path d="M7 6H5v15h14V6h-2"/></svg>Presse-papiers</button>
+  </div>
+
+  <section id="transfersWrap" class="panel hidden">
+    <div class="panel-head"><h3>Transferts</h3></div>
+    <div id="transfers"></div>
+  </section>
+
+  <section id="receivedWrap" class="panel hidden">
+    <div class="panel-head">
+      <h3>Reçus <span id="recvCount" class="count"></span></h3>
+      <div class="panel-actions">
+        <button id="btnSaveAll" class="text-btn">Tout enregistrer</button>
+        <button id="btnClear" class="text-btn danger">Effacer</button>
+      </div>
+    </div>
+    <div id="received"></div>
+  </section>
 </main>
 
-<footer>
-  <span class="me">Tu es <button id="myName" class="link"></button></span>
-  <span id="status" class="status off">hors ligne</span>
+<footer class="bottombar">
+  <span id="status" class="pill off"><i></i><span>Connexion…</span></span>
+  <span class="muted small" id="netInfo"></span>
 </footer>
 
-<input id="filePick" type="file" multiple hidden>
+<!-- Inputs cachés -->
+<input id="pickFiles" type="file" multiple hidden>
+<input id="pickMedia" type="file" multiple accept="image/*,video/*" hidden>
+<input id="pickCamera" type="file" accept="image/*" capture="environment" hidden>
+<input id="pickFolder" type="file" multiple webkitdirectory hidden>
 
-<dialog id="dlgPair">
-  <h2>Appairer un appareil</h2>
-  <p class="muted">Utile si les appareils ne se voient pas (réseaux différents, 4G…).</p>
-  <div class="paircode">
-    <div><span class="label">Ton code</span><b id="myCode">——————</b></div>
-    <div id="qr" class="qr"></div>
+<!-- Feuille d'actions pour un appareil -->
+<dialog id="sheetSend" class="sheet">
+  <div class="grab"></div>
+  <div class="sheet-head"><span class="av sm" id="sendAv"></span><div><b id="sendName"></b><div class="muted small" id="sendSub"></div></div></div>
+  <div class="grid-actions">
+    <button data-act="files"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>Fichiers</button>
+    <button data-act="media"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>Photos & vidéos</button>
+    <button data-act="camera"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Appareil photo</button>
+    <button data-act="text"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Texte / lien</button>
+    <button data-act="clip"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="4" rx="1"/><path d="M7 6H5v15h14V6h-2"/></svg>Presse-papiers</button>
+    <button data-act="folder" class="desktop-only"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Dossier</button>
   </div>
-  <form id="joinForm" class="join">
-    <input id="joinCode" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="Code à 6 chiffres" autocomplete="off">
-    <button>Rejoindre</button>
-  </form>
-  <div class="actions"><button id="btnLeave" class="ghost hidden">Quitter le code</button><button class="ghost" data-close>Fermer</button></div>
+  <div class="sheet-foot"><button class="ghost wide" data-close>Annuler</button></div>
 </dialog>
 
-<dialog id="dlgIncoming">
-  <h2 id="inTitle"></h2>
+<!-- Saisie de texte -->
+<dialog id="dlgText" class="sheet">
+  <div class="grab"></div>
+  <h2>Envoyer un texte</h2>
+  <p class="muted small" id="textTo"></p>
+  <textarea id="textInput" rows="5" placeholder="Message, lien, code Wi-Fi…" maxlength="100000"></textarea>
+  <div class="actions"><button class="ghost" data-close>Annuler</button><button id="textSend">Envoyer</button></div>
+</dialog>
+
+<!-- Appairage -->
+<dialog id="dlgPair" class="sheet">
+  <div class="grab"></div>
+  <h2>Appairer un appareil</h2>
+  <p class="muted small">Pour relier deux appareils qui ne se voient pas (réseaux différents, 4G…). Scanne le QR code ou saisis le code sur l'autre appareil.</p>
+  <div class="paircard">
+    <div class="qr" id="qr"></div>
+    <div class="pairinfo">
+      <span class="label">Ton code</span>
+      <b id="myCode" class="code">——————</b>
+      <button id="btnCopyLink" class="text-btn">Copier le lien</button>
+    </div>
+  </div>
+  <form id="joinForm" class="join">
+    <input id="joinCode" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="Saisir un code" autocomplete="off" enterkeyhint="go">
+    <button>Rejoindre</button>
+  </form>
+  <button id="btnScan" class="ghost wide hidden">Scanner un QR code</button>
+  <video id="scanVideo" class="scan hidden" playsinline muted></video>
+  <div class="actions"><button id="btnLeave" class="ghost hidden">Arrêter l'appairage</button><button class="ghost" data-close>Fermer</button></div>
+</dialog>
+
+<!-- Demande entrante -->
+<dialog id="dlgIncoming" class="sheet">
+  <div class="grab"></div>
+  <div class="sheet-head"><span class="av sm" id="inAv"></span><div><b id="inTitle"></b><div class="muted small" id="inSub"></div></div></div>
   <ul id="inFiles" class="files"></ul>
+  <label class="check"><input type="checkbox" id="inTrust"> Toujours accepter de cet appareil</label>
   <div class="actions"><button id="inNo" class="ghost">Refuser</button><button id="inYes">Accepter</button></div>
 </dialog>
 
-<dialog id="dlgName">
-  <h2>Ton nom d'appareil</h2>
-  <form id="nameForm"><input id="nameInput" maxlength="40" required><div class="actions"><button type="button" class="ghost" data-close>Annuler</button><button>Enregistrer</button></div></form>
+<!-- Texte reçu -->
+<dialog id="dlgTextIn" class="sheet">
+  <div class="grab"></div>
+  <h2 id="textInTitle"></h2>
+  <div id="textInBody" class="textbody"></div>
+  <div class="actions"><button class="ghost" data-close>Fermer</button><button id="textInCopy">Copier</button></div>
 </dialog>
 
-<div id="toast" class="toast hidden"></div>
+<!-- Visionneuse -->
+<dialog id="dlgView" class="viewer">
+  <button class="icon-btn close" data-close aria-label="Fermer">✕</button>
+  <div id="viewBody"></div>
+  <div class="viewer-bar"><span id="viewName"></span><span class="viewer-btns" id="viewBtns"></span></div>
+</dialog>
+
+<!-- Réglages -->
+<dialog id="dlgSettings" class="sheet">
+  <div class="grab"></div>
+  <h2>Réglages</h2>
+  <label class="field"><span>Nom de l'appareil</span><input id="setName" maxlength="40"></label>
+  <label class="field"><span>Thème</span>
+    <select id="setTheme"><option value="auto">Automatique</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
+  </label>
+  <label class="row"><span>Notifications de réception</span><input type="checkbox" id="setNotif" class="switch"></label>
+  <label class="row"><span>Conserver l'historique des fichiers reçus</span><input type="checkbox" id="setHistory" class="switch"></label>
+  <div class="field"><span>Appareils de confiance <small class="muted">(acceptation automatique)</small></span><div id="trustedList" class="trusted"></div></div>
+  <div id="installBox" class="install hidden"></div>
+  <p class="muted small about">Passalis · transferts directs d'appareil à appareil, chiffrés de bout en bout (WebRTC/DTLS). Les fichiers ne passent jamais par un serveur. AMN Conseil.</p>
+  <div class="actions"><button class="ghost" data-close>Fermer</button><button id="setSave">Enregistrer</button></div>
+</dialog>
+
+<div id="dropzone" class="dropzone hidden"><div>Dépose sur un appareil<br><small>ou ici pour l'envoyer à tous</small></div></div>
+<div id="toasts" class="toasts"></div>
 
 <script src="/vendor/qrcode.js"></script>
 <script src="/app.js"></script>
