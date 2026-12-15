@@ -55,6 +55,7 @@
     <button class="chip" data-quick="media"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>Photos</button>
     <button class="chip" data-quick="text"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Texte</button>
     <button class="chip" data-quick="link"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>Lien</button>
+    <button class="chip" data-quick="secret"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><rect x="14" y="15" width="6" height="5" rx="1"/><path d="M15.5 15v-1.5a1.5 1.5 0 0 1 3 0V15"/></svg>QR secret</button>
     <button class="chip" data-quick="clip"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="4" rx="1"/><path d="M7 6H5v15h14V6h-2"/></svg>Presse-papiers</button>
   </div>
 
@@ -203,6 +204,36 @@
   <h2>Lien prêt ✓</h2>
   <div class="paircard"><div class="qr" id="linkQr"></div><div class="pairinfo" style="flex:1"><input id="linkUrl" readonly onclick="this.select()"><p class="muted small" id="linkInfo" style="margin:8px 0 0"></p></div></div>
   <div class="actions"><button id="linkDelete" class="ghost">Supprimer</button><button id="linkShare" class="ghost">Partager</button><button id="linkCopy">Copier</button></div>
+</dialog>
+
+<!-- QR secret : création -->
+<dialog id="dlgSecret" class="sheet">
+  <div class="grab"></div>
+  <h2>QR code secret</h2>
+  <p class="muted small">Le message est chiffré dans le QR lui-même : aucun serveur ne le voit. À imprimer sur une carte, glisser dans un cadeau, envoyer en image…</p>
+  <div class="themes" id="secTheme">
+    <button type="button" data-th="voeux" class="on">✨<span>Vœux</span></button>
+    <button type="button" data-th="anniv">🎂<span>Anniversaire</span></button>
+    <button type="button" data-th="amour">💌<span>Mot doux</span></button>
+    <button type="button" data-th="merci">🙏<span>Merci</span></button>
+    <button type="button" data-th="surprise">🎁<span>Surprise</span></button>
+    <button type="button" data-th="secret">🔐<span>Secret</span></button>
+  </div>
+  <label class="field"><span>Message</span><textarea id="secText" rows="4" maxlength="1200" placeholder="Bonne année ! Que 2027 t'apporte…"></textarea><small class="muted" id="secCount"></small></label>
+  <label class="field"><span>Signé <small class="muted">(facultatif)</small></span><input id="secFrom" maxlength="40"></label>
+  <label class="field"><span>Mot de passe <small class="muted">(facultatif — sans lui, quiconque scanne peut lire)</small></span><input id="secPw" type="text" autocomplete="off" autocapitalize="off" maxlength="60" placeholder="Aucun"></label>
+  <label class="field" id="secHintRow"><span>Indice pour le mot de passe <small class="muted">(visible)</small></span><input id="secHint" maxlength="100" placeholder="Ex. : la ville de notre rencontre"></label>
+  <label class="field"><span>Ne s'ouvre qu'à partir du <small class="muted">(facultatif)</small></span><input id="secOpen" type="datetime-local"></label>
+  <div class="actions"><button type="button" class="ghost" data-close>Annuler</button><button id="secGo">Créer le QR</button></div>
+</dialog>
+
+<!-- QR secret : résultat -->
+<dialog id="dlgSecretOut" class="sheet">
+  <div class="grab"></div>
+  <h2>Ton QR secret est prêt ✓</h2>
+  <img id="secCard" class="seccard" alt="Carte avec QR code">
+  <p class="muted small" id="secInfo"></p>
+  <div class="actions"><button id="secCopy" class="ghost">Copier le lien</button><button id="secShare" class="ghost">Partager</button><button id="secSave">Enregistrer l'image</button></div>
 </dialog>
 
 <!-- Réglages -->

@@ -917,6 +917,7 @@ async function sendClipboard() {
 $("#quick").addEventListener("click", (e) => {
   const b = e.target.closest("[data-quick]"); if (!b) return;
   if (b.dataset.quick === "link") return openLinkDialog();
+  if (b.dataset.quick === "secret") return openSecret();
   const n = allPeers().size;
   if (!n) return toast("Aucun appareil visible pour l'instant");
   target = n === 1 ? [...allPeers().keys()][0] : "all";
@@ -961,6 +962,47 @@ function showLink(url, expires, hasPw, id) {
   $("#linkDelete").onclick = async () => { try { await (await drops()).remove(id, auth.token); $("#dlgLink").close(); toast("Lien supprimé"); } catch (e) { toast(e.message); } };
   $("#dlgLink").showModal();
 }
+
+/* ================= QR codes secrets (message chiffré dans le QR) ================= */
+let secTheme = "voeux", secBlob = null, secUrl = "";
+let secP = null; const sec = () => (secP ??= import("/lib/secretqr.js"));
+function openSecret() {
+  if (!$("#secFrom").value) $("#secFrom").value = ls.get("secFrom", "");
+  updSecret(); $("#dlgSecret").showModal(); setTimeout(() => $("#secText").focus(), 60);
+}
+function updSecret() {
+  const n = $("#secText").value.length;
+  $("#secCount").textContent = n > 600 ? `${n} / 1200 — au-delà de 600 caractères le QR devient dense : préfère un lien` : `${n} / 1200`;
+  $("#secHintRow").classList.toggle("hidden", !$("#secPw").value);
+}
+$("#secText").addEventListener("input", updSecret);
+$("#secPw").addEventListener("input", updSecret);
+$("#secTheme").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-th]"); if (!b) return;
+  secTheme = b.dataset.th; $$("#secTheme button").forEach((x) => x.classList.toggle("on", x === b));
+});
+$("#secGo").onclick = async () => {
+  const text = $("#secText").value.trim(); if (!text) return toast("Écris un message");
+  const password = $("#secPw").value, hint = password ? $("#secHint").value.trim() : "";
+  const openAt = $("#secOpen").value ? new Date($("#secOpen").value).getTime() : 0;
+  const btn = $("#secGo"); btn.disabled = true; btn.textContent = "Chiffrement…";
+  try {
+    const m = await sec();
+    ls.set("secFrom", $("#secFrom").value.trim());
+    secUrl = await m.seal({ text, from: $("#secFrom").value.trim(), theme: secTheme, hint, openAt, password });
+    secBlob = await m.cardBlob(secUrl, secTheme, { hint, password: !!password, openAt });
+    const img = $("#secCard"); if (img.src) URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(secBlob);
+    $("#secInfo").textContent = (password ? "Protégé par mot de passe : communique-le à part (ou via l'indice). " : "Sans mot de passe : quiconque scanne le QR peut lire le message. ") +
+      (openAt ? `S'ouvre le ${new Date(openAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}. ` : "") + "Rien n'est stocké en ligne : le QR est le message.";
+    $("#secShare").classList.toggle("hidden", !NATIVE && !(navigator.canShare && navigator.canShare({ files: [new File([secBlob], "qr.png", { type: "image/png" })] })));
+    $("#dlgSecret").close(); $("#dlgSecretOut").showModal();
+  } catch (e) { toast(e.message || "Erreur"); }
+  finally { btn.disabled = false; btn.textContent = "Créer le QR"; }
+};
+const secFile = () => new File([secBlob], `passalis-${secTheme}-${Date.now()}.png`, { type: "image/png" });
+$("#secSave").onclick = () => download(secFile());
+$("#secCopy").onclick = () => copy(secUrl);
+$("#secShare").onclick = () => shareFiles([secFile()]);
 
 /* ================= Mes appareils (compte) ================= */
 let myDevices = ls.get("myDevices", []); // [{uid, name, device, last_seen}]
@@ -1318,6 +1360,7 @@ groups.forEach((g) => joinRoom("grp:" + g.id));
 const qc = new URLSearchParams(location.search).get("c");
 if (qc && /^\d{6}$/.test(qc)) { joinRoom(qc); history.replaceState(null, "", "/"); toast(`Appairage avec le code ${qc}…`); }
 if (myCode) joinRoom(myCode);
+if (new URLSearchParams(location.search).has("qr")) { history.replaceState(null, "", "/"); openSecret(); }
 if (new URLSearchParams(location.search).has("pair")) { history.replaceState(null, "", "/"); $("#btnPair").click(); }
 loadHistory().then(loadShared).then(pollInbox);
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);

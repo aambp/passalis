@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Un message pour toi — Passalis</title>
+<meta name="robots" content="noindex">
+<meta property="og:title" content="Tu as reçu un message secret 🔐">
+<meta property="og:image" content="/icon-512.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+  :root{--a:#22407f;--b:#2aa39c;--acc:#7fe3dc}
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:linear-gradient(150deg,var(--a),var(--b));padding:24px 18px calc(24px + env(safe-area-inset-bottom));overflow-x:hidden;-webkit-font-smoothing:antialiased}
+  .wrap{width:100%;max-width:520px;text-align:center;position:relative;z-index:2}
+  .emoji{font-size:84px;line-height:1;filter:drop-shadow(0 10px 24px rgba(0,0,0,.25));animation:float 3s ease-in-out infinite}
+  @keyframes float{50%{transform:translateY(-10px) rotate(-3deg)}}
+  h1{font-size:1.6rem;margin:14px 0 6px;letter-spacing:-.01em}
+  .sub{opacity:.85;margin:0 0 18px}
+  .env{position:relative;margin:18px auto 0;width:min(100%,420px);aspect-ratio:1.45;cursor:pointer;perspective:900px}
+  .env .back{position:absolute;inset:0;border-radius:18px;background:rgba(255,255,255,.95);box-shadow:0 30px 60px rgba(0,0,0,.3)}
+  .env .flap{position:absolute;left:0;right:0;top:0;height:58%;transform-origin:top;background:rgba(255,255,255,.85);clip-path:polygon(0 0,100% 0,50% 100%);border-radius:18px 18px 0 0;transition:transform .7s cubic-bezier(.3,.7,.2,1);z-index:3}
+  .env .seal{position:absolute;left:50%;top:50%;transform:translate(-50%,-30%);width:64px;height:64px;border-radius:50%;background:var(--acc);display:grid;place-items:center;font-size:30px;z-index:4;box-shadow:0 6px 16px rgba(0,0,0,.25);transition:opacity .3s}
+  .env.open .flap{transform:rotateX(180deg)}
+  .env.open .seal{opacity:0}
+  .tap{margin-top:14px;opacity:.85;font-size:.95rem;animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.45}}
+  .card{background:rgba(255,255,255,.96);color:#15254a;border-radius:22px;padding:24px 22px;margin-top:18px;text-align:left;box-shadow:0 30px 60px rgba(0,0,0,.3);animation:rise .7s cubic-bezier(.2,.9,.3,1.2) both}
+  @keyframes rise{from{opacity:0;transform:translateY(40px) scale(.95)}}
+  .msg{font-size:1.15rem;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
+  .from{margin-top:14px;color:#6b7385;font-size:.9rem;text-align:right;font-style:italic}
+  form{display:flex;gap:8px;margin-top:16px}
+  input{flex:1;min-width:0;font:inherit;padding:.75em 1em;border-radius:14px;border:0;outline:none;color:#15254a;font-size:1.05rem}
+  button{font:inherit;font-weight:700;border:0;border-radius:14px;padding:.75em 1.2em;background:#fff;color:var(--a);cursor:pointer}
+  .hint{background:rgba(255,255,255,.15);border-radius:14px;padding:10px 14px;margin-top:6px}
+  .err{color:#ffe0e0;font-weight:600;min-height:1.4em;margin-top:8px}
+  .count{font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.04em;margin-top:10px}
+  .actions{display:flex;gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap}
+  .actions button,.actions a{background:rgba(255,255,255,.18);color:#fff;text-decoration:none;font-weight:600;padding:.6em 1em;border-radius:12px;font-size:.92rem}
+  .foot{margin-top:26px;opacity:.7;font-size:.8rem}
+  .foot a{color:inherit}
+  canvas#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+<div class="wrap">
+  <div class="emoji" id="emoji">🔐</div>
+  <h1 id="title">Un message pour toi</h1>
+  <p class="sub" id="sub">Chiffré de bout en bout. Il ne s'ouvre que sur ton écran.</p>
+
+  <div id="countBox" class="hidden"><div>Patience… il s'ouvrira dans</div><div class="count" id="count"></div></div>
+
+  <div id="pwBox" class="hidden">
+    <div class="hint" id="hint"></div>
+    <form id="pwForm"><input id="pw" type="password" placeholder="Mot de passe" autocomplete="off" autocapitalize="off" enterkeyhint="go"><button>Ouvrir</button></form>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div id="envBox" class="hidden">
+    <div class="env" id="env"><div class="back"></div><div class="flap"></div><div class="seal" id="seal">✉️</div></div>
+    <div class="tap">Touche l'enveloppe pour l'ouvrir</div>
+  </div>
+
+  <div id="card" class="card hidden"><div class="msg" id="msg"></div><div class="from" id="from"></div></div>
+  <div id="actions" class="actions hidden">
+    <button id="copy">Copier</button>
+    <a href="/?qr=1">Répondre par un QR secret</a>
+  </div>
+  <div class="err" id="fatal"></div>
+  <div class="foot">Créé avec <a href="/">Passalis</a> · aucun serveur n'a vu ce message</div>
+</div>
+<script src="/m.js" type="module"></script>
+</body>
+</html>
