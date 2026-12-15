@@ -32,12 +32,20 @@ jobs:
           PASSALIS_KEYSTORE_B64: ${{ secrets.PASSALIS_KEYSTORE_B64 }}
           PASSALIS_KEYSTORE_PASSWORD: ${{ secrets.PASSALIS_KEYSTORE_PASSWORD }}
         run: |
-          test -n "$PASSALIS_KEYSTORE_B64" || { echo "Secret PASSALIS_KEYSTORE_B64 manquant" | tee ../build.log; exit 1; }
-          echo "$PASSALIS_KEYSTORE_B64" | base64 -d > passalis-release.keystore
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease 2>&1 | tee ../build.log
-          test ${PIPESTATUS[0]} -eq 0
+          if [ -z "$PASSALIS_KEYSTORE_B64" ]; then
+            echo "Secret de signature absent : simple vérification de compilation (debug)" | tee ../build.log
+            ./gradlew --no-daemon assembleDebug 2>&1 | tee -a ../build.log
+            test ${PIPESTATUS[0]} -eq 0
+            echo "SIGNING=no" >> $GITHUB_ENV
+          else
+            echo "$PASSALIS_KEYSTORE_B64" | base64 -d > passalis-release.keystore
+            ./gradlew --no-daemon assembleRelease 2>&1 | tee ../build.log
+            test ${PIPESTATUS[0]} -eq 0
+            echo "SIGNING=yes" >> $GITHUB_ENV
+          fi
       - name: Publier l'APK sur le site (passalis.amn-conseil.fr/passalis.apk)
+        if: env.SIGNING == 'yes'
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk public/passalis.apk
           echo "{\"version\": ${GITHUB_RUN_NUMBER}, \"date\": \"$(date -u +%FT%TZ)\"}" > public/android-version.json
@@ -46,6 +54,7 @@ jobs:
           git commit -m "APK Android v1.0.${GITHUB_RUN_NUMBER} [ci]" || echo "rien à publier"
           git pull --rebase origin main && git push origin HEAD:main
       - uses: actions/upload-artifact@v4
+        if: env.SIGNING == 'yes'
         with:
           retention-days: 7
           name: passalis-android
