@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Passalis — transfert de fichiers</title>
+<meta name="description" content="Envoie des fichiers entre iPhone, Android et ordinateur, sans câble ni compte.">
+<meta name="theme-color" content="#22407f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Passalis">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/logo.svg" alt=""><span>Passalis</span></div>
+  <button id="btnPair" class="ghost">Appairer</button>
+</header>
+
+<main>
+  <div id="sharedBanner" class="banner hidden"></div>
+
+  <section class="radar">
+    <div class="pulse"></div><div class="pulse d2"></div>
+    <div id="peers" class="peers"></div>
+    <p id="empty" class="empty">Ouvre Passalis sur un autre appareil connecté au même Wi-Fi,<br>ou utilise <b>Appairer</b> pour le relier avec un code.</p>
+  </section>
+
+  <section id="transfers" class="list"></section>
+  <section id="received" class="list"></section>
+</main>
+
+<footer>
+  <span class="me">Tu es <button id="myName" class="link"></button></span>
+  <span id="status" class="status off">hors ligne</span>
+</footer>
+
+<input id="filePick" type="file" multiple hidden>
+
+<dialog id="dlgPair">
+  <h2>Appairer un appareil</h2>
+  <p class="muted">Utile si les appareils ne se voient pas (réseaux différents, 4G…).</p>
+  <div class="paircode">
+    <div><span class="label">Ton code</span><b id="myCode">——————</b></div>
+    <div id="qr" class="qr"></div>
+  </div>
+  <form id="joinForm" class="join">
+    <input id="joinCode" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="Code à 6 chiffres" autocomplete="off">
+    <button>Rejoindre</button>
+  </form>
+  <div class="actions"><button id="btnLeave" class="ghost hidden">Quitter le code</button><button class="ghost" data-close>Fermer</button></div>
+</dialog>
+
+<dialog id="dlgIncoming">
+  <h2 id="inTitle"></h2>
+  <ul id="inFiles" class="files"></ul>
+  <div class="actions"><button id="inNo" class="ghost">Refuser</button><button id="inYes">Accepter</button></div>
+</dialog>
+
+<dialog id="dlgName">
+  <h2>Ton nom d'appareil</h2>
+  <form id="nameForm"><input id="nameInput" maxlength="40" required><div class="actions"><button type="button" class="ghost" data-close>Annuler</button><button>Enregistrer</button></div></form>
+</dialog>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/vendor/qrcode.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

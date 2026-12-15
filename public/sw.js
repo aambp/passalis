@@ -1,0 +1,37 @@
+const VERSION = "passalis-v1";
+const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/vendor/qrcode.js", "/logo.svg", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== "passalis-share").map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url);
+  if (url.origin !== location.origin) return;
+  // Fichiers partagés depuis le menu Partager (Android)
+  if (e.request.method === "POST" && url.pathname === "/share-target") {
+    e.respondWith((async () => {
+      try {
+        const form = await e.request.formData();
+        const cache = await caches.open("passalis-share");
+        let i = 0;
+        for (const f of form.getAll("files")) {
+          if (!(f instanceof File)) continue;
+          await cache.put(`/shared/${Date.now()}-${i++}`, new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "x-name": encodeURIComponent(f.name) } }));
+        }
+      } catch {}
+      return Response.redirect("/?shared=1", 303);
+    })());
+    return;
+  }
+  if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
+  // Réseau d'abord (toujours à jour), cache en secours hors ligne
+  e.respondWith(
+    fetch(e.request).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
+      return res;
+    }).catch(() => caches.match(e.request).then((r) => r || caches.match("/")))
+  );
+});
