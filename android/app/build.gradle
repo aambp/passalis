@@ -24,16 +24,16 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file("../passalis-release.keystore")
-            storePassword System.getenv("PASSALIS_KEYSTORE_PASSWORD") ?: project.findProperty("passalisKeystorePassword")
-            keyAlias "passalis"
-            keyPassword System.getenv("PASSALIS_KEYSTORE_PASSWORD") ?: project.findProperty("passalisKeystorePassword")
+            storeFile = rootProject.file("passalis-release.keystore")
+            storePassword = System.getenv("PASSALIS_KEYSTORE_PASSWORD") ?: project.findProperty("passalisKeystorePassword")
+            keyAlias = "passalis"
+            keyPassword = System.getenv("PASSALIS_KEYSTORE_PASSWORD") ?: project.findProperty("passalisKeystorePassword")
         }
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
-            minifyEnabled false
+            signingConfig = signingConfigs.release
+            minifyEnabled = false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

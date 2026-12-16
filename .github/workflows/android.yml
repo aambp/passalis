@@ -38,8 +38,9 @@ jobs:
             test ${PIPESTATUS[0]} -eq 0
             echo "SIGNING=no" >> $GITHUB_ENV
           else
-            echo "$PASSALIS_KEYSTORE_B64" | base64 -d > passalis-release.keystore
-            ./gradlew --no-daemon assembleRelease 2>&1 | tee ../build.log
+            echo "$PASSALIS_KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > passalis-release.keystore
+            echo "keystore : $(wc -c < passalis-release.keystore) octets, mot de passe : ${#PASSALIS_KEYSTORE_PASSWORD} caractères" | tee ../build.log
+            ./gradlew --no-daemon assembleRelease 2>&1 | tee -a ../build.log
             test ${PIPESTATUS[0]} -eq 0
             echo "SIGNING=yes" >> $GITHUB_ENV
           fi
