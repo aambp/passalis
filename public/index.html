@@ -35,10 +35,18 @@
 </header>
 
 <main>
-  <div id="pendingBanner" class="banner hidden"></div>
-  <div id="recvBanner" class="banner ok hidden"></div>
-  <div id="updBanner" class="banner hidden"></div>
+  <div class="banners">
+    <div id="pendingBanner" class="banner hidden"></div>
+    <div id="recvBanner" class="banner ok hidden"></div>
+    <div id="updBanner" class="banner hidden"></div>
+  </div>
+  <section id="transfersWrap" class="panel hidden">
+    <div class="panel-head"><h3>Transferts</h3></div>
+    <div id="transfers"></div>
+  </section>
 
+  <!-- Onglet Envoyer -->
+  <div class="pane" data-pane="send">
   <section class="stage" id="stage">
     <div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div>
     <div class="wave"></div><div class="wave w2"></div>
@@ -49,10 +57,13 @@
     </button>
     <div id="peers" class="peers"></div>
   </section>
-
-  <p id="hint" class="hint">Recherche des appareils… Ouvre <b>Passalis</b> sur un autre appareil du même Wi-Fi, ou touche <b>Appairer</b>.</p>
-
-  <div class="quick" id="quick">
+    <p id="hint" class="hint">Recherche des appareils… Ouvre <b>Passalis</b> sur un autre appareil du même Wi-Fi, ou touche <b>Appairer</b>.</p>
+    <div class="statusline">
+      <span id="status" class="pill off"><i></i><span>Connexion…</span></span>
+      <span class="muted small" id="netInfo"></span>
+      <button id="relayPill" class="pill relay off" title="Relais pour les réseaux différents"><i></i><span>Relais</span></button>
+    </div>
+    <div class="quick" id="quick">
     <button class="chip" data-quick="files"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>Fichiers</button>
     <button class="chip" data-quick="media"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>Photos</button>
     <button class="chip" data-quick="text"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Texte</button>
@@ -60,26 +71,10 @@
     <button class="chip" data-quick="secret"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><rect x="14" y="15" width="6" height="5" rx="1"/><path d="M15.5 15v-1.5a1.5 1.5 0 0 1 3 0V15"/></svg>QR secret</button>
     <button class="chip" data-quick="clip"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="4" rx="1"/><path d="M7 6H5v15h14V6h-2"/></svg>Presse-papiers</button>
   </div>
+  </div>
 
-  <section id="mineWrap" class="panel hidden">
-    <div class="panel-head">
-      <h3>Mes appareils</h3>
-      <div class="panel-actions"><button id="btnMineClip" class="text-btn" title="Envoyer mon presse-papiers à mes appareils">📋 Presse-papiers</button><button id="btnMineAll" class="text-btn" title="Envoyer à tous mes appareils">Tous</button></div>
-    </div>
-    <p id="vaultWarn" class="muted small hidden" style="margin:0 14px 8px">Reconnecte-toi une fois sur cet appareil pour activer l'envoi aux appareils hors ligne.</p>
-    <div id="mine" class="mine"></div>
-  </section>
-
-  <section id="msgsWrap" class="panel hidden">
-    <div class="panel-head"><h3>Mes messages secrets</h3><div class="panel-actions"><button id="btnNewSecret" class="text-btn">+ Nouveau</button></div></div>
-    <div id="msgs"></div>
-  </section>
-
-  <section id="transfersWrap" class="panel hidden">
-    <div class="panel-head"><h3>Transferts</h3></div>
-    <div id="transfers"></div>
-  </section>
-
+  <!-- Onglet Reçus -->
+  <div class="pane hidden" data-pane="recv">
   <section id="receivedWrap" class="panel hidden">
     <div class="panel-head">
       <h3>Reçus <span id="recvCount" class="count"></span></h3>
@@ -90,12 +85,66 @@
     </div>
     <div id="received"></div>
   </section>
+    <div id="recvEmpty" class="empty-state">
+      <div class="big">📥</div>
+      <b>Rien reçu pour l'instant</b>
+      <p class="muted small">Les fichiers, photos et textes que l'on t'envoie apparaîtront ici.</p>
+    </div>
+  </div>
+
+  <!-- Onglet Secrets -->
+  <div class="pane hidden" data-pane="secret">
+    <div class="hero-secret">
+      <h2>Messages & QR secrets</h2>
+      <p class="muted small">Chiffrés de bout en bout : à imprimer, glisser dans un cadeau ou envoyer en image.</p>
+      <div class="secgrid">
+        <button data-sec="msg"><span>✉️</span>Message secret</button>
+        <button data-sec="card"><span>📖</span>Carte collective</button>
+        <button data-sec="advent"><span>🎄</span>Calendrier</button>
+        <button data-sec="hunt"><span>🗺️</span>Chasse au trésor</button>
+        <button data-sec="wifi"><span>📶</span>QR Wi-Fi</button>
+        <button data-sec="link"><span>🔗</span>Lien de fichiers</button>
+      </div>
+    </div>
+  <section id="msgsWrap" class="panel hidden">
+    <div class="panel-head"><h3>Mes messages secrets</h3><div class="panel-actions"><button id="btnNewSecret" class="text-btn">+ Nouveau</button></div></div>
+    <div id="msgs"></div>
+  </section>
+  </div>
+
+  <!-- Onglet Appareils -->
+  <div class="pane hidden" data-pane="devices">
+    <div class="panel pad">
+      <div class="panel-head" style="padding:0 0 6px"><h3>Compte</h3></div>
+      <div id="accountBox2" class="accountbox"></div>
+    </div>
+  <section id="mineWrap" class="panel">
+    <div class="panel-head">
+      <h3>Mes appareils</h3>
+      <div class="panel-actions"><button id="btnMineClip" class="text-btn" title="Envoyer mon presse-papiers à mes appareils">📋 Presse-papiers</button><button id="btnMineAll" class="text-btn" title="Envoyer à tous mes appareils">Tous</button></div>
+    </div>
+    <p id="vaultWarn" class="muted small hidden" style="margin:0 14px 8px">Reconnecte-toi une fois sur cet appareil pour activer l'envoi aux appareils hors ligne.</p>
+    <div id="mine" class="mine"></div>
+  </section>
+    <div class="panel pad">
+      <div class="panel-head" style="padding:0 0 6px"><h3>Relier un appareil</h3></div>
+      <p class="muted small" style="margin:0 0 10px">Pour un appareil sur un autre réseau, sans compte : un code à 6 chiffres ou un QR.</p>
+      <button class="wide" id="btnPair2">Appairer avec un code / QR</button>
+    </div>
+    <div class="panel pad">
+      <div class="panel-head" style="padding:0 0 6px"><h3>Groupes permanents</h3></div>
+      <div id="groupList2" class="trusted"></div>
+      <form id="groupForm2" class="join" style="margin:8px 0 0"><input id="groupName2" placeholder="Nom du groupe (ex. Famille)" maxlength="40" style="letter-spacing:0;text-align:left;font-size:1rem"><button>Créer</button></form>
+    </div>
+  </div>
 </main>
 
-<footer class="bottombar">
-  <span id="status" class="pill off"><i></i><span>Connexion…</span></span>
-  <span class="foot-right"><span class="muted small" id="netInfo"></span><button id="relayPill" class="pill relay off" title="Relais pour les réseaux différents"><i></i><span>Relais</span></button></span>
-</footer>
+<nav class="tabbar" id="tabbar">
+  <button data-tab="send" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg><span>Envoyer</span></button>
+  <button data-tab="recv"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 13 7 5h10l2 8v6H5z"/></svg><span>Reçus</span><b class="tb-badge hidden" id="tbRecv"></b></button>
+  <button data-tab="secret"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.5"/></svg><span>Secrets</span><b class="tb-badge hidden" id="tbSecret"></b></button>
+  <button data-tab="devices"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="10" rx="1.5"/><path d="M5 19h7"/><rect x="16" y="8" width="6" height="12" rx="1.5"/></svg><span>Appareils</span><b class="tb-badge dot hidden" id="tbDev"></b></button>
+</nav>
 
 <!-- Inputs cachés -->
 <input id="pickFiles" type="file" multiple hidden>

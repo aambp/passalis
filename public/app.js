@@ -13,8 +13,15 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "2.6.0";
+const APP_VERSION = "2.7.0";
 const NEWS = [
+  { v: "2.7.0", date: "16/12/2026", items: [
+    "Nouvelle interface à onglets, pensée pour le mobile : Envoyer, Reçus, Secrets, Appareils.",
+    "Barre d'onglets en bas de l'écran avec pastilles (nouveaux fichiers reçus, activité sur tes messages secrets, appareils en ligne).",
+    "Glisse à gauche ou à droite pour changer d'onglet.",
+    "Onglet Secrets : tous les types de messages et QR secrets en un coup d'œil.",
+    "Onglet Appareils : compte, mes appareils, appairage et groupes réunis.",
+  ] },
   { v: "2.6.0", date: "16/12/2026", items: [
     "Envoi à plusieurs personnes au choix : « Choisir plusieurs » (ou appui long sur un appareil), puis Envoyer.",
     "Confirmation de réception : l'expéditeur voit « Bien reçu par … ✓ ».",
@@ -817,7 +824,9 @@ let freshCount = 0, freshT = null;
 function renderReceivedHead() {
   $("#receivedWrap").classList.toggle("hidden", received.length === 0);
   $("#recvCount").innerHTML = received.length ? `(${received.length})${freshCount ? ` <span class="newbadge">${freshCount} nouveau${freshCount > 1 ? "x" : ""}</span>` : ""}` : "";
-  if (freshCount && document.visibilityState === "visible") { clearTimeout(freshT); freshT = setTimeout(clearFresh, 20000); }
+  if (freshCount && document.visibilityState === "visible" && curTab === "recv") { clearTimeout(freshT); freshT = setTimeout(clearFresh, 8000); }
+  $("#recvEmpty").classList.toggle("hidden", received.length > 0);
+  if (typeof updateBadges === "function") try { updateBadges(); } catch {}
   $("#btnSaveAll").classList.toggle("hidden", !received.some((e) => e.file));
 }
 const canShareFiles = (files) => { if (NATIVE) return true; try { return !!(navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
@@ -863,14 +872,14 @@ $("#btnClear").onclick = async () => {
 };
 
 function clearFresh() { freshCount = 0; $$("#received .item.fresh").forEach((x) => x.classList.remove("fresh")); renderReceivedHead(); }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && freshCount) { clearTimeout(freshT); freshT = setTimeout(clearFresh, 20000); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && freshCount && curTab === "recv") { clearTimeout(freshT); freshT = setTimeout(clearFresh, 8000); } });
 /** Bandeau clair à la fin d'une réception. */
 function receivedSummary(n, from) {
   const auto = NATIVE && settings.autoSave !== false;
   const b = $("#recvBanner");
   b.innerHTML = `<span class="av sm">${I.check}</span><div class="info"><b>${n > 1 ? n + " fichiers reçus" : "Fichier reçu"}</b> de ${esc(from)}<div class="muted small">${auto ? "Enregistré" + (n > 1 ? "s" : "") + " automatiquement dans la Galerie / Téléchargements › Passalis" : "Touche ⬇ pour enregistrer, ou « Tout enregistrer »"}</div></div><button class="ghost mini" title="Voir">${I.down}</button>`;
   b.classList.remove("hidden"); b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
-  $("button", b).onclick = () => { $("#receivedWrap").scrollIntoView({ behavior: "smooth" }); b.classList.add("hidden"); };
+  $("button", b).onclick = () => { setTab("recv", true); b.classList.add("hidden"); };
   clearTimeout(b._t); b._t = setTimeout(() => b.classList.add("hidden"), 12000);
 }
 
@@ -1265,7 +1274,8 @@ async function pollMsgs(notifyNew = true) {
       }
     } catch (e) { if (e.status === 404) m.gone = true; }
   }
-  myMsgs = myMsgs.filter((m) => !m.gone); saveMyMsgs(); renderMsgs();
+  if (curTab === "secret") myMsgs.forEach((m) => { if (m.st) m.seen = m.st.events.length; });
+  myMsgs = myMsgs.filter((m) => !m.gone); saveMyMsgs(); renderMsgs(); updateBadges();
 }
 setInterval(() => pollMsgs(), 60000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pollMsgs(); });
@@ -1313,8 +1323,11 @@ async function refreshDevices() {
 function renderMine() {
   const wrap = $("#mineWrap");
   const others = auth ? myDevices.filter((d) => d.uid !== me.uid) : [];
-  wrap.classList.toggle("hidden", !auth);
-  if (!auth) return;
+  if (typeof updateBadges === "function") try { updateBadges(); } catch {}
+  if (!auth) {
+    $("#mine").innerHTML = `<p class="muted small" style="margin:4px 14px 12px">Connecte-toi pour retrouver tous tes appareils, même sur un autre réseau, et leur envoyer des fichiers quand ils sont éteints.</p>`;
+    $("#btnMineAll").classList.add("hidden"); $("#vaultWarn").classList.add("hidden"); return;
+  }
   const online = new Set(myOnlinePeers().map((p) => p.uid));
   $("#mine").innerHTML = others.length
     ? others.map((d) => `<button class="dev ${online.has(d.uid) ? "on" : ""}" data-uid="${esc(d.uid)}"><span class="av sm">${deviceIcon(d.device)}</span><span class="dn">${esc(d.name || "Appareil")}</span><span class="ds">${online.has(d.uid) ? "en ligne" : "hors ligne"}</span></button>`).join("")
@@ -1401,9 +1414,10 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 /* ================= Groupes permanents ================= */
 let groups = ls.get("groups", []); // [{id, name}]
 function renderGroups() {
-  $("#groupList").innerHTML = groups.length
+  const html = groups.length
     ? groups.map((g) => `<div class="tr"><span>👥 ${esc(g.name)}</span><span><button class="text-btn" data-ginv="${g.id}">Inviter</button><button class="text-btn danger" data-gleave="${g.id}">Quitter</button></span></div>`).join("")
     : `<span class="muted small">Aucun groupe. Crée-en un pour ta famille ou ton équipe : tout le monde se voit en permanence, sans code.</span>`;
+  $("#groupList").innerHTML = html; $("#groupList2").innerHTML = html;
 }
 function joinGroup(id, name) {
   if (!/^[a-z0-9]{12}$/.test(id)) return;
@@ -1411,6 +1425,7 @@ function joinGroup(id, name) {
   joinRoom("grp:" + id); renderGroups();
 }
 const groupLink = (g) => `${location.origin}/?g=${g.id}&gn=${encodeURIComponent(g.name)}`;
+$("#groupForm2").onsubmit = (e) => { e.preventDefault(); $("#groupName").value = $("#groupName2").value; $("#groupName2").value = ""; $("#groupForm").requestSubmit(); };
 $("#groupForm").onsubmit = (e) => {
   e.preventDefault();
   const name = $("#groupName").value.trim(); if (!name) return;
@@ -1421,11 +1436,13 @@ $("#groupForm").onsubmit = (e) => {
   else copy(groupLink(g));
   toast("Groupe créé — lien d'invitation copié");
 };
-$("#groupList").addEventListener("click", (e) => {
+$("#groupList2").addEventListener("click", (e) => groupClick(e));
+$("#groupList").addEventListener("click", (e) => groupClick(e));
+function groupClick(e) {
   const inv = e.target.dataset.ginv, lv = e.target.dataset.gleave;
   if (inv) { const g = groups.find((x) => x.id === inv); if (navigator.share) navigator.share({ title: `Groupe Passalis « ${g.name} »`, url: groupLink(g) }).catch(() => copy(groupLink(g))); else copy(groupLink(g)); }
   if (lv) { groups = groups.filter((x) => x.id !== lv); ls.set("groups", groups); leaveRoom("grp:" + lv); renderGroups(); }
-});
+}
 
 /* ---- Contenu en attente (partage Android, coller) ---- */
 function setPending(p) {
@@ -1571,14 +1588,15 @@ $("#accForm").onsubmit = async (e) => {
   } catch (x) { err.textContent = x.message; err.classList.remove("hidden"); }
   finally { btn.disabled = false; }
 };
-function renderAccount() {
-  const box = $("#accountBox"); if (!box) return;
+function renderAccount() { renderAccountIn($("#accountBox")); renderAccountIn($("#accountBox2")); }
+function renderAccountIn(box) {
+  if (!box) return;
   if (auth) {
     box.innerHTML = `<span class="who">${esc(auth.user.name || auth.user.email)}<br><small class="muted">${esc(auth.user.email)} · relais actif</small></span><span style="display:flex;gap:6px"><button class="ghost" id="accOut">Déconnexion</button></span>`;
-    $("#accOut").onclick = () => { setAuth(null); toast("Déconnecté"); };
+    $("#accOut", box).onclick = () => { setAuth(null); toast("Déconnecté"); };
   } else {
     box.innerHTML = `<span class="who muted">Non connecté · relais désactivé</span><button id="accIn">Se connecter</button>`;
-    $("#accIn").onclick = () => { $("#dlgSettings").close(); openAccount(); };
+    $("#accIn", box).onclick = () => { if ($("#dlgSettings").open) $("#dlgSettings").close(); openAccount(); };
   }
 }
 $("#relayPill").onclick = () => (auth ? openSettings() : openAccount());
@@ -1635,6 +1653,52 @@ $("#setSave").onclick = async () => {
   $("#dlgSettings").close(); toast("Réglages enregistrés");
 };
 
+/* ================= Onglets ================= */
+const TABS = ["send", "recv", "secret", "devices"];
+let curTab = ls.get("tab", "send");
+function setTab(t, anim) {
+  if (!TABS.includes(t)) t = "send";
+  const dir = TABS.indexOf(t) - TABS.indexOf(curTab);
+  curTab = t; ls.set("tab", t);
+  $$(".pane[data-pane]").forEach((p) => {
+    const on = p.dataset.pane === t;
+    p.classList.toggle("hidden", !on);
+    if (on && anim && dir) { p.classList.remove("in-left", "in-right"); void p.offsetWidth; p.classList.add(dir > 0 ? "in-right" : "in-left"); }
+  });
+  $$("#tabbar button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  if (t === "recv") $("#recvBanner").classList.add("hidden");
+  if (t === "recv" && freshCount) { clearTimeout(freshT); freshT = setTimeout(clearFresh, 8000); }
+  if (t === "secret") { myMsgs.forEach((m) => { if (m.st) m.seen = m.st.events.length; }); saveMyMsgs(); updateBadges(); }
+  scrollTo({ top: 0 });
+}
+$("#tabbar").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { haptic(8); setTab(b.dataset.tab, true); } });
+function updateBadges() {
+  const r = $("#tbRecv"); r.textContent = freshCount > 99 ? "99+" : freshCount; r.classList.toggle("hidden", !freshCount);
+  const nsec = myMsgs.filter((m) => m.st && m.st.events.length > (m.seen || 0)).length;
+  const sc = $("#tbSecret"); sc.textContent = nsec; sc.classList.toggle("hidden", !nsec);
+  const on = auth ? myOnlinePeers().length : 0;
+  const d = $("#tbDev"); d.textContent = on || ""; d.classList.toggle("hidden", !on);
+}
+// Glisser pour changer d'onglet
+{
+  let x0 = 0, y0 = 0, t0 = 0, ok = false;
+  $("main").addEventListener("touchstart", (e) => {
+    const t = e.target;
+    ok = !(t.closest("input,textarea,select,.mine,.seccards,.tabs,.stage .peer") || document.querySelector("dialog[open]") || selectMode);
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  $("main").addEventListener("touchend", (e) => {
+    if (!ok) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && Date.now() - t0 < 600) {
+      const i = TABS.indexOf(curTab) + (dx < 0 ? 1 : -1);
+      if (i >= 0 && i < TABS.length) { haptic(8); setTab(TABS[i], true); }
+    }
+  }, { passive: true });
+}
+$$("#secgrid button, .secgrid button").forEach((b) => b.addEventListener("click", () => (b.dataset.sec === "link" ? openLinkDialog() : openSecret(b.dataset.sec))));
+$("#btnPair2").onclick = () => $("#btnPair").click();
+
 /* ---- Nouveautés & mise à jour de l'appli ---- */
 let nativeInfo = null;
 function showNews(onlyNew) {
@@ -1684,6 +1748,7 @@ if (new URLSearchParams(location.search).has("qr")) { history.replaceState(null,
 if (new URLSearchParams(location.search).has("pair")) { history.replaceState(null, "", "/"); $("#btnPair").click(); }
 loadHistory().then(loadShared).then(pollInbox);
 renderMsgs(); pollMsgs(false);
+renderGroups(); renderAccount(); setTab(curTab); updateBadges();
 checkNativeUpdate();
 if (ls.get("seenVersion", null) !== APP_VERSION) setTimeout(() => { if (!document.querySelector("dialog[open]")) showNews(!!ls.get("seenVersion", null)); else ls.set("seenVersion", APP_VERSION); }, 1500);
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
