@@ -13,8 +13,11 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "2.7.0";
+const APP_VERSION = "2.7.1";
 const NEWS = [
+  { v: "2.7.1", date: "16/12/2026", items: [
+    "Plus de doublons : un fichier déjà enregistré automatiquement est marqué ✓, « Tout enregistrer » l'ignore, et un 2ᵉ enregistrement demande confirmation.",
+  ] },
   { v: "2.7.0", date: "16/12/2026", items: [
     "Nouvelle interface à onglets, pensée pour le mobile : Envoyer, Reçus, Secrets, Appareils.",
     "Barre d'onglets en bas de l'écran avec pastilles (nouveaux fichiers reçus, activité sur tes messages secrets, appareils en ligne).",
@@ -756,9 +759,13 @@ function dbTx(mode, fn) {
   if (!db) return Promise.resolve();
   return new Promise((res) => { try { const tx = db.transaction("received", mode); const r = fn(tx.objectStore("received")); tx.oncomplete = () => res(r && r.result); tx.onerror = () => res(); } catch { res(); } });
 }
+async function markSavedDB(e) {
+  if (!settings.history || !db) return;
+  try { const r = await dbTx("readonly", (s) => s.get(e.id)); if (r) { r.saved = true; await dbTx("readwrite", (s) => s.put(r)); } } catch {}
+}
 async function saveEntry(e) {
   if (!settings.history) return;
-  const rec = { id: e.id, from: e.from, at: e.at };
+  const rec = { id: e.id, from: e.from, at: e.at, saved: !!e.saved };
   if (e.text != null) rec.text = e.text;
   else {
     rec.name = e.file.name; rec.type = e.file.type; rec.lastModified = e.file.lastModified;
@@ -778,7 +785,7 @@ async function loadHistory() {
   if (settings.history) {
     const all = (await dbTx("readonly", (s) => s.getAll())) || [];
     for (const r of all.sort((a, b) => a.at - b.at).slice(-HISTORY_MAX)) {
-      const e = { id: r.id, from: r.from, at: r.at };
+      const e = { id: r.id, from: r.from, at: r.at, saved: !!r.saved };
       if (r.text != null) e.text = r.text;
       else if (r.store) { try { e.file = await o.getFile(r.store, r.name, r.type, r.lastModified); e.store = r.store; keep.add(r.store); } catch { continue; } }
       else e.file = new File([r.blob], r.name, { type: r.type || "" });
@@ -809,10 +816,18 @@ function addReceived(e, persist) {
       <div class="info"><div class="t">${esc(f.name)}</div><div class="s">${fmtSize(f.size)} · ${esc(e.from)} · <span class="ago">${fmtAgo(e.at)}</span></div></div>
       <div class="btns">${canShareFiles([f]) ? `<button class="ghost mini sh" title="Partager / enregistrer dans Photos">${I.share}</button>` : ""}<button class="mini dl" title="Enregistrer">${I.down}</button></div>`;
     const dl = $(".dl", el);
-    const markSaved = () => { dl.innerHTML = I.check; dl.title = "Enregistré"; dl.classList.add("saved"); };
-    dl.onclick = async () => { if (await download(f, e.url) !== false && NATIVE) markSaved(); };
+    const markSaved = (store) => {
+      dl.innerHTML = I.check; dl.title = "Déjà enregistré"; dl.classList.add("saved");
+      if (store && !e.saved) { e.saved = true; markSavedDB(e); renderReceivedHead(); }
+    };
+    if (e.saved) markSaved(false);
+    dl.onclick = async () => {
+      if (e.saved && !confirm("Ce fichier est déjà enregistré sur l'appareil. L'enregistrer une deuxième fois ?")) return;
+      if (await download(f, e.url) !== false) markSaved(true);
+    };
+    e.autoSaving = null;
     if (persist && NATIVE && settings.autoSave !== false) {
-      nat().then((n) => n.saveToDevice(f)).then(markSaved, () => {});
+      e.autoSaving = nat().then((n) => n.saveToDevice(f)).then(() => markSaved(true), (err) => { e.autoSaving = null; toast("Enregistrement auto impossible : " + (err.message || err)); });
     }
     const sh = $(".sh", el); if (sh) sh.onclick = () => shareFiles([f]);
     $(".thumb", el).onclick = () => view(e);
@@ -827,7 +842,7 @@ function renderReceivedHead() {
   if (freshCount && document.visibilityState === "visible" && curTab === "recv") { clearTimeout(freshT); freshT = setTimeout(clearFresh, 8000); }
   $("#recvEmpty").classList.toggle("hidden", received.length > 0);
   if (typeof updateBadges === "function") try { updateBadges(); } catch {}
-  $("#btnSaveAll").classList.toggle("hidden", !received.some((e) => e.file));
+  $("#btnSaveAll").classList.toggle("hidden", !received.some((e) => e.file && !e.saved && !e.autoSaving));
 }
 const canShareFiles = (files) => { if (NATIVE) return true; try { return !!(navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
 async function shareFiles(files) {
@@ -858,10 +873,15 @@ function view(e) {
 }
 $("#dlgView").addEventListener("close", () => { $("#viewBody").innerHTML = ""; });
 $("#btnSaveAll").onclick = async () => {
-  const files = received.filter((e) => e.file).map((e) => e.file);
-  if (!files.length) return;
+  const todo = received.filter((e) => e.file && !e.saved && !e.autoSaving);
+  if (!todo.length) return toast("Tout est déjà enregistré ✓");
+  const files = todo.map((e) => e.file);
   if (canShareFiles(files) && matchMedia("(hover:none)").matches && !NATIVE) return shareFiles(files);
-  for (const e of received.filter((x) => x.file)) { await download(e.file, e.url); await new Promise((r) => setTimeout(r, 350)); }
+  for (const e of todo) {
+    if (await download(e.file, e.url) !== false) { const b = $(`#received .item[data-id="${e.id}"] .dl`); if (b) { b.innerHTML = I.check; b.classList.add("saved"); b.title = "Déjà enregistré"; } e.saved = true; markSavedDB(e); }
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  renderReceivedHead();
 };
 $("#btnClear").onclick = async () => {
   if (!confirm("Effacer tous les éléments reçus de cet appareil ?")) return;
@@ -877,7 +897,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 function receivedSummary(n, from) {
   const auto = NATIVE && settings.autoSave !== false;
   const b = $("#recvBanner");
-  b.innerHTML = `<span class="av sm">${I.check}</span><div class="info"><b>${n > 1 ? n + " fichiers reçus" : "Fichier reçu"}</b> de ${esc(from)}<div class="muted small">${auto ? "Enregistré" + (n > 1 ? "s" : "") + " automatiquement dans la Galerie / Téléchargements › Passalis" : "Touche ⬇ pour enregistrer, ou « Tout enregistrer »"}</div></div><button class="ghost mini" title="Voir">${I.down}</button>`;
+  b.innerHTML = `<span class="av sm">${I.check}</span><div class="info"><b>${n > 1 ? n + " fichiers reçus" : "Fichier reçu"}</b> de ${esc(from)}<div class="muted small">${auto ? "Déjà enregistré" + (n > 1 ? "s" : "") + " dans la Galerie / Téléchargements › Passalis, rien à faire" : "Pas encore enregistré : ouvre « Reçus » pour l'enregistrer"}</div></div><button class="ghost mini" title="Voir">Voir</button>`;
   b.classList.remove("hidden"); b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
   $("button", b).onclick = () => { setTab("recv", true); b.classList.add("hidden"); };
   clearTimeout(b._t); b._t = setTimeout(() => b.classList.add("hidden"), 12000);
