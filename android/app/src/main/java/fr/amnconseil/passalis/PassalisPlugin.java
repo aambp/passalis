@@ -278,6 +278,41 @@ public class PassalisPlugin extends Plugin {
     }
 
     /** Ouvre le dossier Passalis où le fichier a été rangé (gestionnaire de fichiers). */
+    /** Mise à jour intégrée : télécharge l'APK puis lance l'installeur Android. */
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        final String url = call.getString("url", "https://passalis.amn-conseil.fr/passalis.apk");
+        final Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            try {
+                ctx.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) {}
+            call.reject("permission");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                File out = new File(ctx.getCacheDir(), "passalis-update.apk");
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
+                c.setUseCaches(false);
+                long total = c.getContentLengthLong(), done = 0, last = 0;
+                try (InputStream in = c.getInputStream(); OutputStream os = new FileOutputStream(out)) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) {
+                        os.write(buf, 0, n); done += n;
+                        if (total > 0 && done - last > total / 50) { last = done; JSObject p = new JSObject(); p.put("pct", (int) (done * 100 / total)); notifyListeners("updProgress", p); }
+                    }
+                }
+                Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", out);
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(uri, "application/vnd.android.package-archive");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                call.resolve();
+            } catch (Exception e) { call.reject("Téléchargement impossible : " + e.getMessage()); }
+        }).start();
+    }
+
     @PluginMethod
     public void openFolder(PluginCall call) {
         String mime = call.getString("mime", "");

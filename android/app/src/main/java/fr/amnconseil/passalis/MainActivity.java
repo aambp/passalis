@@ -26,6 +26,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PassalisPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        // Liens de téléchargement (ex. APK) : ouverts dans le navigateur du téléphone
+        if (getBridge() != null) getBridge().getWebView().setDownloadListener((url, ua, cd, mime, len) -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
+        });
         handleShare(getIntent());
     }
 

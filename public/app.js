@@ -13,8 +13,12 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "2.8.1";
+const APP_VERSION = "2.9.0";
 const NEWS = [
+  { v: "2.9.0", date: "16/12/2026", items: [
+    "Mise à jour intégrée : l'appli vérifie seule les nouvelles versions et s'installe d'un geste (« Mettre à jour »).",
+    "Réglages › Rechercher une mise à jour.",
+  ] },
   { v: "2.8.1", date: "16/12/2026", items: [
     "Ordinateur et appli installée : en-tête unique avec les onglets au centre, mise en page sur deux colonnes, plus aérée.",
   ] },
@@ -880,7 +884,7 @@ async function openSaved(e, what) {
     else await n.P.openFolder({ where: e.where || "", mime: e.file?.type || "" });
   } catch (err) {
     const m = String(err && err.message || err);
-    toast(/not implemented|unimplemented|n'existe|not a function/i.test(m) ? "Mets à jour l'appli Android pour cette fonction (Réglages › Nouveautés)" : m);
+    if (/not implemented|unimplemented|n'existe|not a function/i.test(m)) { toast("Cette fonction demande la dernière version de l'appli Android."); checkUpdates(); $("#updBanner").scrollIntoView({ behavior: "smooth" }); } else toast(m);
   }
 }
 function view(e) {
@@ -1762,18 +1766,54 @@ function showNews(onlyNew) {
   $("#dlgNews").showModal();
 }
 $("#btnNews").onclick = () => { $("#dlgSettings").close(); showNews(false); };
-async function checkNativeUpdate() {
-  if (!NATIVE) return;
+$("#btnUpd").onclick = async () => { const b = $("#btnUpd"); b.disabled = true; const f = await checkUpdates(true); b.disabled = false; if (f) { $("#dlgSettings").close(); $("#updBanner").scrollIntoView({ behavior: "smooth" }); } };
+let lastUpdCheck = 0;
+async function checkUpdates(manual = false) {
+  lastUpdCheck = Date.now();
+  let found = false;
   try {
-    nativeInfo = await (await nat()).P.info();
-    const r = await (await fetch("/android-version.json", { cache: "no-store" })).json();
-    if (r.version > Number(nativeInfo.versionCode || 0)) {
-      const b = $("#updBanner");
-      b.innerHTML = `<span class="av sm">${I.down}</span><div class="info"><b>Mise à jour de l'appli disponible</b><div class="muted small">Version 1.0.${r.version} (installée : ${esc(nativeInfo.versionName || "?")})</div></div><a class="mini" href="/passalis.apk" style="width:auto;padding:8px 12px;border-radius:11px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600">Installer</a>`;
-      b.classList.remove("hidden");
+    if (NATIVE) {
+      nativeInfo = await (await nat()).P.info();
+      const r = await (await fetch("/android-version.json?t=" + Date.now(), { cache: "no-store" })).json();
+      if (r.version > Number(nativeInfo.versionCode || 0)) { found = true; showUpdBanner("apk", `1.0.${r.version}`, `installée : ${nativeInfo.versionName || "?"}`); }
+    }
+    if (!found) {
+      const js = await (await fetch("/app.js?t=" + Date.now(), { cache: "no-store" })).text();
+      const v = (js.match(/APP_VERSION = "([^"]+)"/) || [])[1];
+      if (v && v !== APP_VERSION) { found = true; showUpdBanner("web", v, `actuelle : ${APP_VERSION}`); }
     }
   } catch {}
+  if (manual && !found) toast("Tu as déjà la dernière version ✓");
+  return found;
 }
+function showUpdBanner(kind, v, sub) {
+  const b = $("#updBanner");
+  b.innerHTML = `<span class="av sm">${I.down}</span><div class="info"><b>${kind === "apk" ? "Mise à jour de l'appli" : "Nouvelle version"} ${esc(v)}</b><div class="muted small">${esc(sub)}</div><div class="bar hidden" style="margin-top:6px"><i style="width:0"></i></div></div><button class="mini upd-go" style="width:auto;padding:8px 14px;border-radius:11px;background:var(--accent);color:#fff;font-weight:600">Mettre à jour</button>`;
+  b.classList.remove("hidden");
+  $(".upd-go", b).onclick = () => (kind === "apk" ? installApk(b) : location.reload());
+}
+async function installApk(b) {
+  const btn = $(".upd-go", b), bar = $(".bar", b);
+  btn.disabled = true; btn.textContent = "Téléchargement…";
+  try {
+    const n = await nat();
+    const h = await n.P.addListener?.("updProgress", (p) => { bar.classList.remove("hidden"); $("i", bar).style.width = p.pct + "%"; });
+    await n.P.installUpdate({ url: location.origin + "/passalis.apk" });
+    btn.textContent = "Installer…";
+    h?.remove?.();
+  } catch (err) {
+    const m = String(err && err.message || err);
+    if (m === "permission") { toast("Autorise « Installer des applis inconnues » pour Passalis, puis touche à nouveau Mettre à jour.", 7000); }
+    else if (/not implemented|unimplemented|not a function/i.test(m)) {
+      // Ancienne version de l'appli : mise à jour à faire une fois depuis le navigateur
+      try { await navigator.clipboard.writeText(location.origin + "/passalis.apk"); } catch {}
+      toast("Pour cette fois : ouvre Chrome et colle le lien (copié) " + location.host + "/passalis.apk. Ensuite, la mise à jour se fera ici en un geste.", 12000);
+    } else toast(m, 6000);
+    btn.disabled = false; btn.textContent = "Mettre à jour";
+  }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - lastUpdCheck > 10 * 60e3) checkUpdates(); });
+setInterval(() => { if (document.visibilityState === "visible") checkUpdates(); }, 60 * 60e3);
 
 /* ================= Démarrage ================= */
 if (!window.RTCPeerConnection) toast("Ce navigateur ne gère pas WebRTC : utilise Safari, Chrome ou Firefox.", 8000);
@@ -1801,7 +1841,7 @@ if (new URLSearchParams(location.search).has("pair")) { history.replaceState(nul
 loadHistory().then(loadShared).then(pollInbox);
 renderMsgs(); pollMsgs(false);
 renderGroups(); renderAccount(); setTab(curTab); updateBadges();
-checkNativeUpdate();
+checkUpdates();
 if (ls.get("seenVersion", null) !== APP_VERSION) setTimeout(() => { if (!document.querySelector("dialog[open]")) showNews(!!ls.get("seenVersion", null)); else ls.set("seenVersion", APP_VERSION); }, 1500);
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
 
