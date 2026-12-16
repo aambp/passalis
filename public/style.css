@@ -325,3 +325,29 @@ main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .settings .install{margin-top:14px;border-radius:16px}
 .settings .about{margin:10px 6px 0;text-align:center}
 .settings .set-row input.set-input{border:0;background:transparent;box-shadow:none;padding:6px 0;height:auto;width:auto}
+
+/* ===== Ordinateur / appli installée : en-tête unique + mise en page large ===== */
+@media (min-width:900px){
+  .topbar{max-width:1180px;width:100%;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 28px 14px;min-height:76px;background:none}
+  body::before{content:"";position:fixed;inset:0 0 auto 0;height:84px;z-index:4;background:color-mix(in srgb,var(--bg) 78%,transparent);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);border-bottom:1px solid var(--line);pointer-events:none}
+  .topbar{position:sticky;z-index:6}
+  .tabbar{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:7;margin:0;width:auto;max-width:none;padding:4px;border-radius:16px;box-shadow:none;background:var(--bg2)}
+  .tabbar button{padding:8px 16px;font-size:.86rem;min-width:0}
+  .tabbar button svg{width:18px;height:18px}
+  .tabbar button.on::before{border-radius:12px}
+  main{max-width:1080px;padding:22px 28px 48px}
+  .pane[data-pane="devices"]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px;align-items:start}
+  .pane[data-pane="devices"].hidden{display:none}
+  .pane[data-pane="devices"]>*{margin:0!important}
+  .pane[data-pane="devices"]>:nth-child(1){grid-column:1;grid-row:1}
+  .pane[data-pane="devices"]>:nth-child(3){grid-column:1;grid-row:2}
+  .pane[data-pane="devices"]>:nth-child(2){grid-column:2;grid-row:1}
+  .pane[data-pane="devices"]>:nth-child(4){grid-column:2;grid-row:2}
+  .pane[data-pane="devices"] .mine{flex-wrap:wrap;overflow:visible}
+  .pane[data-pane="secret"],.pane[data-pane="recv"]{max-width:860px;margin:0 auto}
+  .panel{border-radius:20px}
+  .panel h3{font-size:1rem}
+  button.wide{min-height:46px;font-size:.95rem}
+  .join input,.join button{min-height:46px;font-size:.95rem!important}
+}
+@media (min-width:900px) and (max-width:1060px){ .brand span{display:none} }

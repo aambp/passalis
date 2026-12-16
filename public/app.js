@@ -13,8 +13,11 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "2.8.0";
+const APP_VERSION = "2.8.1";
 const NEWS = [
+  { v: "2.8.1", date: "16/12/2026", items: [
+    "Ordinateur et appli installée : en-tête unique avec les onglets au centre, mise en page sur deux colonnes, plus aérée.",
+  ] },
   { v: "2.8.0", date: "16/12/2026", items: [
     "Réglages repensés : rubriques claires, changements appliqués tout de suite, plus de bouton « Enregistrer ».",
     "Android : à côté de chaque fichier enregistré, ouvre-le directement ou ouvre son dossier (Galerie / Téléchargements › Passalis).",
