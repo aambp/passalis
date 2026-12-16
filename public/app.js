@@ -12,6 +12,29 @@ const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && windo
 let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
+/* ================= Version et nouveautés ================= */
+const APP_VERSION = "2.6.0";
+const NEWS = [
+  { v: "2.6.0", date: "16/12/2026", items: [
+    "Envoi à plusieurs personnes au choix : « Choisir plusieurs » (ou appui long sur un appareil), puis Envoyer.",
+    "Confirmation de réception : l'expéditeur voit « Bien reçu par … ✓ ».",
+    "Bandeau à chaque réception et fichiers nouveaux mis en évidence.",
+    "Appli Android : enregistrement automatique des photos/vidéos dans la Galerie › Passalis (le reste dans Téléchargements › Passalis).",
+    "Correction : le bouton Enregistrer de l'appli Android ne fonctionnait pas.",
+    "Version affichée dans les Réglages, et cette fenêtre des nouveautés.",
+  ] },
+  { v: "2.5.0", date: "15/12/2026", items: [
+    "Messages & QR secrets : lecture unique (autodestruction), capsule verrouillée jusqu'à une date, accusés de lecture, réponse chiffrée, photo / vocal / vidéo.",
+    "Carte collective, calendrier à surprises, chasse au trésor et QR Wi-Fi invités.",
+    "Appli Android : transferts écran éteint, menu Partager, notifications, vidéos compressées.",
+  ] },
+  { v: "2.0.0", date: "15/12/2026", items: [
+    "Comptes et relais sécurisé pour envoyer entre réseaux différents (4G, autre Wi-Fi).",
+    "Mes appareils : envoi aux appareils hors ligne, presse-papiers partagé.",
+    "Liens de téléchargement chiffrés, gros fichiers sur disque avec reprise automatique, code de sécurité, conversion HEIC → JPEG, groupes.",
+  ] },
+];
+
 /* ================= Stockage local ================= */
 const ls = {
   get(k, d) { try { const v = localStorage.getItem("ps-" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -297,6 +320,7 @@ function onChannelMessage(conn, ch, data) {
   switch (m.t) {
     case "offer": return askIncoming(conn, ch, m, peer);
     case "answer": return outgoing.get(m.tid)?.answer(m);
+    case "ack": return outgoing.get(m.tid)?.ack?.(true);
     case "text": return receiveText(m.text, peer);
     case "cancel": {
       const o = outgoing.get(m.tid); if (o) { o.cancelled = true; o.answer && o.answer({ ok: false }); o.ui?.state("Annulé par le destinataire", "err"); }
@@ -339,7 +363,9 @@ async function finishRx(ch, st, i, conn) {
   const p = partials[st.tkey];
   if (!p || st.files.every((_, k) => p.done.includes(k))) {
     delete partials[st.tkey]; savePartials();
+    try { ch.send(JSON.stringify({ t: "ack", tid: st.tid, n: st.files.length })); } catch {}
     st.ui.done("Reçu"); endIncoming(st.tid, ch, conn.peerId); haptic([20, 40, 20]);
+    receivedSummary(st.files.length, st.from);
     notify(`${st.files.length > 1 ? st.files.length + " fichiers reçus" : "Fichier reçu"} de ${st.from}`, st.files.map((f) => f.name).join(", "));
   }
 }
@@ -501,7 +527,7 @@ async function sendFiles(peerId, files) {
         peerId = np.id;
       }
     }
-    if (!o.cancelled) { ui.done("Envoyé"); haptic(25); }
+    if (!o.cancelled) { ui.done(o.acked ? `Bien reçu par ${peer.name}` : "Envoyé"); haptic(25); }
   } catch (e) {
     if (!o.cancelled) { ui.state(e.message || "Erreur", "err"); toast(e.message || "Erreur de transfert"); }
   } finally {
@@ -538,6 +564,7 @@ async function sendAttempt(peerId, files, tkey, o, ui, peer) {
     let sent = 0;
     files.forEach((f, i) => { sent += done.has(i) ? f.size : Math.min(f.size, resume[i] || 0); });
     ui.state(sent ? "Reprise…" : "Envoi…"); ui.start(sent);
+    const acked = new Promise((res) => { o.ack = res; });
     for (let i = 0; i < files.length; i++) {
       if (done.has(i)) continue;
       const f = files[i];
@@ -561,6 +588,8 @@ async function sendAttempt(peerId, files, tkey, o, ui, peer) {
       const d = sent - dc.bufferedAmount; ui.progress(d, total); setPeerProgress(peerId, d / total);
       await sleep(150);
     }
+    ui.progress(total, total); ui.state(`Envoyé — confirmation de ${peer.name}…`);
+    o.acked = await Promise.race([acked, sleep(30000).then(() => false)]);
   } finally { outgoing.delete(tid); }
 }
 function drained(dc) {
@@ -623,7 +652,7 @@ function renderPeers() {
   const peers = [...allPeers().values()].sort((a, b) => a.name.localeCompare(b.name));
   const n = peers.length;
   $("#hint").innerHTML = n
-    ? `Touche un appareil pour lui envoyer quelque chose${n > 1 ? " · les raccourcis envoient à <b>tous</b>" : ""}.`
+    ? `Touche un appareil pour lui envoyer quelque chose${n > 1 ? ` · <button class="link-btn" id="btnMulti">Choisir plusieurs</button>` : ""}.`
     : `Recherche des appareils… Ouvre <b>Passalis</b> sur un autre appareil du même Wi-Fi, ou touche <b>Appairer</b>.`;
   $("#netInfo").textContent = n ? `${n} appareil${n > 1 ? "s" : ""} visible${n > 1 ? "s" : ""}` : "";
   const existing = new Map($$(".peer", box).map((el) => [el.dataset.id, el]));
@@ -648,6 +677,8 @@ function renderPeers() {
   });
   existing.forEach((el) => el.remove());
   if (typeof renderMine === "function") try { renderMine(); } catch {}
+  const bm = $("#btnMulti"); if (bm) bm.onclick = () => setSelectMode(true);
+  if (selectMode) { [...selected].forEach((id) => { if (!allPeers().has(id)) selected.delete(id); }); renderMulti(); }
 }
 function setPeerProgress(peerId, v) {
   if (v == null) peerProgress.delete(peerId); else peerProgress.set(peerId, Math.max(0, Math.min(1, v)));
@@ -755,7 +786,8 @@ function extOf(n) { const m = /\.([a-z0-9]{1,5})$/i.exec(n); return m ? m[1] : "
 function addReceived(e, persist) {
   received.unshift(e);
   if (persist) saveEntry(e);
-  const el = document.createElement("div"); el.className = "item"; el.dataset.id = e.id;
+  const el = document.createElement("div"); el.className = "item" + (persist ? " fresh" : ""); el.dataset.id = e.id;
+  if (persist) freshCount++;
   if (e.text != null) {
     el.innerHTML = `<span class="thumb">${I.text}</span>
       <div class="info"><div class="t">${esc(e.text.slice(0, 120))}</div><div class="s">Texte · ${esc(e.from)} · <span class="ago">${fmtAgo(e.at)}</span></div></div>
@@ -769,16 +801,23 @@ function addReceived(e, persist) {
     el.innerHTML = `${thumb}
       <div class="info"><div class="t">${esc(f.name)}</div><div class="s">${fmtSize(f.size)} · ${esc(e.from)} · <span class="ago">${fmtAgo(e.at)}</span></div></div>
       <div class="btns">${canShareFiles([f]) ? `<button class="ghost mini sh" title="Partager / enregistrer dans Photos">${I.share}</button>` : ""}<button class="mini dl" title="Enregistrer">${I.down}</button></div>`;
-    $(".dl", el).onclick = () => download(f, e.url);
+    const dl = $(".dl", el);
+    const markSaved = () => { dl.innerHTML = I.check; dl.title = "Enregistré"; dl.classList.add("saved"); };
+    dl.onclick = async () => { if (await download(f, e.url) !== false && NATIVE) markSaved(); };
+    if (persist && NATIVE && settings.autoSave !== false) {
+      nat().then((n) => n.saveToDevice(f)).then(markSaved, () => {});
+    }
     const sh = $(".sh", el); if (sh) sh.onclick = () => shareFiles([f]);
     $(".thumb", el).onclick = () => view(e);
   }
   $("#received").prepend(el);
   renderReceivedHead();
 }
+let freshCount = 0, freshT = null;
 function renderReceivedHead() {
   $("#receivedWrap").classList.toggle("hidden", received.length === 0);
-  $("#recvCount").textContent = received.length ? `(${received.length})` : "";
+  $("#recvCount").innerHTML = received.length ? `(${received.length})${freshCount ? ` <span class="newbadge">${freshCount} nouveau${freshCount > 1 ? "x" : ""}</span>` : ""}` : "";
+  if (freshCount && document.visibilityState === "visible") { clearTimeout(freshT); freshT = setTimeout(clearFresh, 20000); }
   $("#btnSaveAll").classList.toggle("hidden", !received.some((e) => e.file));
 }
 const canShareFiles = (files) => { if (NATIVE) return true; try { return !!(navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
@@ -788,9 +827,8 @@ async function shareFiles(files) {
 }
 async function download(file, url) {
   if (NATIVE) {
-    try { toast("Enregistrement…", 1500); await (await nat()).saveToDownloads(file); toast("Enregistré dans Téléchargements › Passalis ✓"); }
-    catch (e) { toast("Échec de l'enregistrement : " + e.message); }
-    return;
+    try { const r = await (await nat()).saveToDevice(file); toast(`Enregistré dans ${r.where === "galerie" ? "la Galerie › Passalis" : "Téléchargements › Passalis"} ✓`); return true; }
+    catch (e) { toast("Échec de l'enregistrement : " + (e.message || e)); return false; }
   }
   const a = document.createElement("a");
   a.href = url || URL.createObjectURL(file); a.download = file.name.split("/").pop(); a.rel = "noopener";
@@ -824,8 +862,21 @@ $("#btnClear").onclick = async () => {
   await dbTx("readwrite", (s) => s.clear());
 };
 
+function clearFresh() { freshCount = 0; $$("#received .item.fresh").forEach((x) => x.classList.remove("fresh")); renderReceivedHead(); }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && freshCount) { clearTimeout(freshT); freshT = setTimeout(clearFresh, 20000); } });
+/** Bandeau clair à la fin d'une réception. */
+function receivedSummary(n, from) {
+  const auto = NATIVE && settings.autoSave !== false;
+  const b = $("#recvBanner");
+  b.innerHTML = `<span class="av sm">${I.check}</span><div class="info"><b>${n > 1 ? n + " fichiers reçus" : "Fichier reçu"}</b> de ${esc(from)}<div class="muted small">${auto ? "Enregistré" + (n > 1 ? "s" : "") + " automatiquement dans la Galerie / Téléchargements › Passalis" : "Touche ⬇ pour enregistrer, ou « Tout enregistrer »"}</div></div><button class="ghost mini" title="Voir">${I.down}</button>`;
+  b.classList.remove("hidden"); b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
+  $("button", b).onclick = () => { $("#receivedWrap").scrollIntoView({ behavior: "smooth" }); b.classList.add("hidden"); };
+  clearTimeout(b._t); b._t = setTimeout(() => b.classList.add("hidden"), 12000);
+}
+
 /* ================= Choix de la cible et des contenus ================= */
-let target = null; // peerId | "all" | "mine" | { queue: uid, name, device }
+let target = null; // peerId | [peerIds] | "all" | "mine" | { queue: uid, name, device }
+let selectMode = false; const selected = new Set();
 let pending = null; // { files } ou { text } en attente (partage, coller)
 const myOnlinePeers = () => [...allPeers().values()].filter((p) => p.uid && isMyDevice(p.uid));
 function dispatchFiles(files) {
@@ -833,15 +884,14 @@ function dispatchFiles(files) {
   files = [...files];
   if (target && target.queue) return queueSend(files, null, target);
   if (target === "mine") return sendToMine(files, null);
-  const t = target === "all" ? [...allPeers().keys()] : target ? [target] : [];
+  const t = targetIds();
   if (t.length > 1) toast(`Envoi à ${t.length} appareils`);
   t.forEach((id) => sendFiles(id, files));
 }
 function dispatchText(text) {
   if (target && target.queue) return queueSend([], text, target);
   if (target === "mine") return sendToMine(null, text);
-  const t = target === "all" ? [...allPeers().keys()] : target ? [target] : [];
-  t.forEach((id) => sendText(id, text));
+  targetIds().forEach((id) => sendText(id, text));
 }
 /** Vers tous mes appareils : en direct pour ceux qui sont en ligne, via la file d'attente pour les autres. */
 function sendToMine(files, text) {
@@ -853,8 +903,38 @@ function sendToMine(files, text) {
   if (!online.length && !offline.length) toast("Aucun autre appareil sur ton compte");
 }
 
+const targetIds = () => (target === "all" ? [...allPeers().keys()] : Array.isArray(target) ? target.filter((id) => allPeers().has(id)) : target ? [target] : []);
+function setSelectMode(on) {
+  selectMode = on; if (!on) selected.clear();
+  document.body.classList.toggle("selecting", on);
+  renderMulti();
+}
+function renderMulti() {
+  $$(".peer").forEach((el) => el.classList.toggle("sel", selected.has(el.dataset.id)));
+  const bar = $("#multiBar");
+  bar.classList.toggle("hidden", !selectMode);
+  $("#multiCount").textContent = selected.size ? `${selected.size} appareil${selected.size > 1 ? "s" : ""} sélectionné${selected.size > 1 ? "s" : ""}` : "Touche les appareils à inclure";
+  $("#multiGo").disabled = !selected.size;
+}
+$("#multiGo").onclick = () => {
+  if (!selected.size) return;
+  target = [...selected]; setSelectMode(false);
+  if (pending) { const p = pending; clearPending(); p.files ? dispatchFiles(p.files) : dispatchText(p.text); return; }
+  openSendSheet();
+};
+$("#multiCancel").onclick = () => setSelectMode(false);
+$("#multiAll").onclick = () => { allPeers().forEach((_, id) => selected.add(id)); renderMulti(); };
+let pressT = null;
+$("#peers").addEventListener("pointerdown", (e) => {
+  const b = e.target.closest(".peer"); if (!b) return;
+  pressT = setTimeout(() => { pressT = null; haptic(30); if (!selectMode) setSelectMode(true); selected.add(b.dataset.id); renderMulti(); b._skipClick = true; }, 550);
+});
+["pointerup", "pointerleave", "pointercancel"].forEach((ev) => $("#peers").addEventListener(ev, () => { clearTimeout(pressT); pressT = null; }));
+$("#peers").addEventListener("contextmenu", (e) => { if (e.target.closest(".peer")) e.preventDefault(); });
 $("#peers").addEventListener("click", (e) => {
   const b = e.target.closest(".peer"); if (!b) return;
+  if (b._skipClick) { b._skipClick = false; return; }
+  if (selectMode) { haptic(8); selected.has(b.dataset.id) ? selected.delete(b.dataset.id) : selected.add(b.dataset.id); renderMulti(); return; }
   haptic(10); target = b.dataset.id;
   if (pending) { const p = pending; clearPending(); p.files ? dispatchFiles(p.files) : dispatchText(p.text); return; }
   openSendSheet();
@@ -862,6 +942,7 @@ $("#peers").addEventListener("click", (e) => {
 function openSendSheet() {
   const p = typeof target === "string" ? allPeers().get(target) : null;
   if (target === "all") { $("#sendAv").innerHTML = I.share; $("#sendName").textContent = "Tous les appareils"; $("#sendSub").textContent = `${allPeers().size} appareils`; }
+  else if (Array.isArray(target)) { $("#sendAv").innerHTML = I.share; $("#sendName").textContent = `${target.length} appareils`; $("#sendSub").textContent = target.map((id) => allPeers().get(id)?.name).filter(Boolean).join(", "); }
   else if (target === "mine") { $("#sendAv").innerHTML = I.share; $("#sendName").textContent = "Tous mes appareils"; $("#sendSub").textContent = "En direct ou à leur prochaine connexion"; }
   else if (target && target.queue) { $("#sendAv").innerHTML = deviceIcon(target.device); $("#sendName").textContent = target.name; $("#sendSub").textContent = "Hors ligne · livré à sa prochaine connexion"; }
   else if (p) { $("#sendAv").innerHTML = deviceIcon(p.device); $("#sendName").textContent = p.name; $("#sendSub").textContent = DEVICE_LABEL[p.device] || ""; }
@@ -887,7 +968,7 @@ function doAction(act) {
 }));
 function openTextDialog() {
   const p = typeof target === "string" ? allPeers().get(target) : null;
-  $("#textTo").textContent = target === "all" ? `À tous les appareils (${allPeers().size})` : target === "mine" ? "À tous mes appareils" : target?.queue ? `À ${target.name} (hors ligne)` : p ? `À ${p.name}` : "";
+  $("#textTo").textContent = Array.isArray(target) ? `À ${target.length} appareils` : target === "all" ? `À tous les appareils (${allPeers().size})` : target === "mine" ? "À tous mes appareils" : target?.queue ? `À ${target.name} (hors ligne)` : p ? `À ${p.name}` : "";
   $("#textInput").value = ""; $("#dlgText").showModal(); setTimeout(() => $("#textInput").focus(), 50);
 }
 $("#textSend").onclick = () => { const t = $("#textInput").value; if (!t.trim()) return; $("#dlgText").close(); dispatchText(t); };
@@ -1512,8 +1593,10 @@ function openSettings() {
   $("#setNotif").disabled = !NATIVE && !("Notification" in window);
   $("#setHistory").checked = settings.history;
   $("#setHeic").checked = settings.heic !== false;
+  $("#setAuto").checked = settings.autoSave !== false;
   $("#setClip").checked = !!settings.clipSync; $("#setClip").closest(".row").classList.toggle("hidden", !auth);
   renderTrusted(); renderAccount();
+  $("#verLine").textContent = `Passalis ${APP_VERSION}` + (nativeInfo ? ` · appli Android ${nativeInfo.versionName}` : NATIVE ? "" : " · version web");
   const ib = $("#installBox");
   if (isStandalone() || NATIVE) ib.classList.add("hidden");
   else if (installEvt) { ib.innerHTML = `<span>Installer Passalis comme une appli</span><button class="mini" id="btnInstall" style="width:auto;padding:0 14px">Installer</button>`; ib.classList.remove("hidden"); $("#btnInstall").onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; ib.classList.add("hidden"); }; }
@@ -1543,7 +1626,7 @@ $("#setSave").onclick = async () => {
     for (const r of rooms.values()) if (r.ws && r.ws.readyState === 1) r.ws.send(JSON.stringify({ type: "rename", name: n }));
   }
   settings.theme = $("#setTheme").value; settings.notif = $("#setNotif").checked;
-  settings.heic = $("#setHeic").checked; settings.clipSync = $("#setClip").checked;
+  settings.heic = $("#setHeic").checked; settings.clipSync = $("#setClip").checked; settings.autoSave = $("#setAuto").checked;
   if (settings.clipSync && navigator.permissions) navigator.clipboard?.readText?.().catch(() => {});
   const hadHistory = settings.history; settings.history = $("#setHistory").checked;
   ls.set("settings", settings); applyTheme();
@@ -1551,6 +1634,30 @@ $("#setSave").onclick = async () => {
   if (!hadHistory && settings.history) for (const e of [...received].reverse()) await saveEntry(e);
   $("#dlgSettings").close(); toast("Réglages enregistrés");
 };
+
+/* ---- Nouveautés & mise à jour de l'appli ---- */
+let nativeInfo = null;
+function showNews(onlyNew) {
+  const seen = ls.get("seenVersion", null);
+  const list = onlyNew && seen ? NEWS.filter((n) => n.v > seen) : NEWS;
+  if (!list.length) return;
+  $("#newsBody").innerHTML = list.map((n) => `<div class="news"><div class="nv"><b>Version ${n.v}</b><span class="muted small">${n.date}</span></div><ul>${n.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>`).join("");
+  ls.set("seenVersion", APP_VERSION);
+  $("#dlgNews").showModal();
+}
+$("#btnNews").onclick = () => { $("#dlgSettings").close(); showNews(false); };
+async function checkNativeUpdate() {
+  if (!NATIVE) return;
+  try {
+    nativeInfo = await (await nat()).P.info();
+    const r = await (await fetch("/android-version.json", { cache: "no-store" })).json();
+    if (r.version > Number(nativeInfo.versionCode || 0)) {
+      const b = $("#updBanner");
+      b.innerHTML = `<span class="av sm">${I.down}</span><div class="info"><b>Mise à jour de l'appli disponible</b><div class="muted small">Version 1.0.${r.version} (installée : ${esc(nativeInfo.versionName || "?")})</div></div><a class="mini" href="/passalis.apk" style="width:auto;padding:8px 12px;border-radius:11px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600">Installer</a>`;
+      b.classList.remove("hidden");
+    }
+  } catch {}
+}
 
 /* ================= Démarrage ================= */
 if (!window.RTCPeerConnection) toast("Ce navigateur ne gère pas WebRTC : utilise Safari, Chrome ou Firefox.", 8000);
@@ -1577,6 +1684,8 @@ if (new URLSearchParams(location.search).has("qr")) { history.replaceState(null,
 if (new URLSearchParams(location.search).has("pair")) { history.replaceState(null, "", "/"); $("#btnPair").click(); }
 loadHistory().then(loadShared).then(pollInbox);
 renderMsgs(); pollMsgs(false);
+checkNativeUpdate();
+if (ls.get("seenVersion", null) !== APP_VERSION) setTimeout(() => { if (!document.querySelector("dialog[open]")) showNews(!!ls.get("seenVersion", null)); else ls.set("seenVersion", APP_VERSION); }, 1500);
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
 
 window.__passalis = { me, allPeers, sendFiles, sendText, conns, received };

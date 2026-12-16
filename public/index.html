@@ -36,6 +36,8 @@
 
 <main>
   <div id="pendingBanner" class="banner hidden"></div>
+  <div id="recvBanner" class="banner ok hidden"></div>
+  <div id="updBanner" class="banner hidden"></div>
 
   <section class="stage" id="stage">
     <div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div>
@@ -306,13 +308,30 @@
     <select id="setTheme"><option value="auto">Automatique</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
   </label>
   <label class="row"><span>Notifications de réception</span><input type="checkbox" id="setNotif" class="switch"></label>
+  <label class="row native-only"><span>Enregistrer automatiquement les fichiers reçus <small class="muted">(Galerie / Téléchargements › Passalis)</small></span><input type="checkbox" id="setAuto" class="switch"></label>
   <label class="row"><span>Convertir les photos HEIC en JPEG pour Android / PC</span><input type="checkbox" id="setHeic" class="switch"></label>
   <label class="row"><span>Presse-papiers partagé entre mes appareils</span><input type="checkbox" id="setClip" class="switch"></label>
   <label class="row"><span>Conserver l'historique des fichiers reçus</span><input type="checkbox" id="setHistory" class="switch"></label>
   <div class="field"><span>Appareils de confiance <small class="muted">(acceptation automatique)</small></span><div id="trustedList" class="trusted"></div></div>
   <div id="installBox" class="install hidden"></div>
+  <div class="verbox"><span id="verLine" class="small"></span><button class="text-btn" id="btnNews">Nouveautés</button></div>
   <p class="muted small about">Passalis · transferts directs d'appareil à appareil, chiffrés de bout en bout (WebRTC/DTLS). Les fichiers ne passent jamais par un serveur. AMN Conseil.</p>
   <div class="actions"><button class="ghost" data-close>Fermer</button><button id="setSave">Enregistrer</button></div>
+</dialog>
+
+<div id="multiBar" class="multibar hidden">
+  <span id="multiCount"></span>
+  <button class="text-btn" id="multiAll">Tous</button>
+  <button class="ghost mini" id="multiCancel" style="width:auto;padding:0 12px">Annuler</button>
+  <button id="multiGo" style="padding:.55em 1em">Envoyer</button>
+</div>
+
+<!-- Nouveautés -->
+<dialog id="dlgNews" class="sheet">
+  <div class="grab"></div>
+  <h2>Nouveautés ✨</h2>
+  <div id="newsBody"></div>
+  <div class="actions"><button data-close>Super !</button></div>
 </dialog>
 
 <div id="dropzone" class="dropzone hidden"><div>Dépose sur un appareil<br><small>ou ici pour l'envoyer à tous</small></div></div>

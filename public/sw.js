@@ -1,4 +1,4 @@
-const VERSION = "passalis-v8";
+const VERSION = "passalis-v10";
 const SHELL = ["/", "/style.css", "/app.js", "/vendor/qrcode.js", "/lib/opfs.js", "/lib/opfs-worker.js", "/lib/drops.js", "/lib/native.js", "/lib/secretqr.js", "/lib/smsg.js", "/m", "/m.js", "/s", "/s.js", "/msg.css", "/logo.svg", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {

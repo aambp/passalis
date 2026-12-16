@@ -1,7 +1,16 @@
 // Pont vers l'appli Android (Capacitor). Sans appli native, toutes les fonctions sont inactives.
 const C = window.Capacitor;
 export const isNative = !!(C && C.isNativePlatform && C.isNativePlatform());
-export const P = isNative ? C.registerPlugin("Passalis") : null;
+// L'appli charge le site distant : @capacitor/core n'est pas embarqué, on parle directement au pont natif.
+function bridge(name) {
+  if (C.Plugins && C.Plugins[name] && typeof C.Plugins[name].keepAlive === "function") return C.Plugins[name];
+  return new Proxy({}, {
+    get: (_, m) => m === "addListener"
+      ? (ev, cb) => C.nativeCallback(name, "addListener", { eventName: ev }, cb)
+      : (opts) => C.nativePromise(name, m, opts || {}),
+  });
+}
+export const P = isNative ? bridge("Passalis") : null;
 
 const SLICE = 3 * 256 * 1024; // 768 Ko par appel (multiple de 3 : base64 propre)
 function b64(blob) {
@@ -27,6 +36,11 @@ export async function fileFromPath(path, name, type) {
   return new File([b], name, { type: type || b.type || "", lastModified: Date.now() });
 }
 export async function saveToDownloads(file, onProgress) { return writeNative(file, "downloads", onProgress); }
+/** Photos et vidéos → galerie (Pictures/Movies › Passalis), le reste → Téléchargements › Passalis. */
+export async function saveToDevice(file, onProgress) {
+  const media = /^(image|video|audio)\//.test(file.type);
+  return writeNative(file, media ? "gallery" : "downloads", onProgress);
+}
 export async function shareNative(files, text) {
   const paths = [];
   for (const f of files) paths.push((await writeNative(f, "cache")).path);

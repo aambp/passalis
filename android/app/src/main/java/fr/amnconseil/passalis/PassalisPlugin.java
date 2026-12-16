@@ -75,6 +75,19 @@ public class PassalisPlugin extends Plugin {
         if (pendingShare != null) { notifyListeners("shared", pendingShare, true); }
     }
 
+    /* ---------- Version de l'appli installée ---------- */
+    @PluginMethod
+    public void info(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            android.content.pm.PackageInfo pi = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            r.put("versionName", pi.versionName);
+            r.put("versionCode", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+        } catch (Exception ignored) {}
+        r.put("android", Build.VERSION.RELEASE);
+        call.resolve(r);
+    }
+
     /* ---------- Fichiers reçus depuis le menu « Partager » d'Android ---------- */
     static void deliverShare(JSObject data) {
         pendingShare = data;
@@ -189,10 +202,13 @@ public class PassalisPlugin extends Plugin {
             out.close();
             JSObject r = new JSObject();
             r.put("path", f.getAbsolutePath());
-            if ("downloads".equals(call.getString("dest", "cache"))) {
+            String dest = call.getString("dest", "cache");
+            if ("downloads".equals(dest) || "gallery".equals(dest)) {
                 String display = call.getString("name", f.getName());
-                String uri = publishToDownloads(f, display, call.getString("mime", "application/octet-stream"));
+                String mime = call.getString("mime", "application/octet-stream");
+                String uri = "gallery".equals(dest) ? publishToGallery(f, display, mime) : publishToDownloads(f, display, mime);
                 r.put("uri", uri);
+                r.put("where", "gallery".equals(dest) ? "galerie" : "téléchargements");
                 f.delete();
             }
             call.resolve(r);
@@ -222,6 +238,28 @@ public class PassalisPlugin extends Plugin {
             try (InputStream in = new FileInputStream(src); OutputStream out = new FileOutputStream(dst)) { copy(in, out); }
             return Uri.fromFile(dst).toString();
         }
+    }
+
+    /** Photos / vidéos / audio : visibles dans la Galerie (Pictures, Movies, Music › Passalis). */
+    private String publishToGallery(File src, String name, String mime) throws Exception {
+        if (Build.VERSION.SDK_INT < 29) return publishToDownloads(src, name, mime);
+        Context ctx = getContext();
+        ContentResolver cr = ctx.getContentResolver();
+        Uri coll; String dir;
+        if (mime.startsWith("video/")) { coll = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY); dir = Environment.DIRECTORY_MOVIES; }
+        else if (mime.startsWith("audio/")) { coll = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY); dir = Environment.DIRECTORY_MUSIC; }
+        else { coll = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY); dir = Environment.DIRECTORY_PICTURES; }
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName(name));
+        v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, dir + "/Passalis");
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = cr.insert(coll, v);
+        if (uri == null) throw new Exception("Impossible de créer le fichier");
+        try (InputStream in = new FileInputStream(src); OutputStream out = cr.openOutputStream(uri)) { copy(in, out); }
+        v.clear(); v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        cr.update(uri, v, null, null);
+        return uri.toString();
     }
 
     @PluginMethod
