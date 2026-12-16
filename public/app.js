@@ -13,8 +13,12 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "2.7.1";
+const APP_VERSION = "2.8.0";
 const NEWS = [
+  { v: "2.8.0", date: "16/12/2026", items: [
+    "Réglages repensés : rubriques claires, changements appliqués tout de suite, plus de bouton « Enregistrer ».",
+    "Android : à côté de chaque fichier enregistré, ouvre-le directement ou ouvre son dossier (Galerie / Téléchargements › Passalis).",
+  ] },
   { v: "2.7.1", date: "16/12/2026", items: [
     "Plus de doublons : un fichier déjà enregistré automatiquement est marqué ✓, « Tout enregistrer » l'ignore, et un 2ᵉ enregistrement demande confirmation.",
   ] },
@@ -81,6 +85,8 @@ function detectDevice() {
 }
 const DEVICE_LABEL = { iphone: "iPhone", ipad: "iPad", android: "Android", tablette: "Tablette", mac: "Mac", windows: "PC Windows", linux: "Linux", appareil: "Appareil" };
 const I = {
+  open: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.5h3"/></svg>',
   tablet: '<svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.8"/><path d="M10.5 18.5h3"/></svg>',
   pc: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M1.5 20h21"/></svg>',
@@ -761,11 +767,11 @@ function dbTx(mode, fn) {
 }
 async function markSavedDB(e) {
   if (!settings.history || !db) return;
-  try { const r = await dbTx("readonly", (s) => s.get(e.id)); if (r) { r.saved = true; await dbTx("readwrite", (s) => s.put(r)); } } catch {}
+  try { const r = await dbTx("readonly", (s) => s.get(e.id)); if (r) { r.saved = true; r.uri = e.uri; r.where = e.where; await dbTx("readwrite", (s) => s.put(r)); } } catch {}
 }
 async function saveEntry(e) {
   if (!settings.history) return;
-  const rec = { id: e.id, from: e.from, at: e.at, saved: !!e.saved };
+  const rec = { id: e.id, from: e.from, at: e.at, saved: !!e.saved, uri: e.uri, where: e.where };
   if (e.text != null) rec.text = e.text;
   else {
     rec.name = e.file.name; rec.type = e.file.type; rec.lastModified = e.file.lastModified;
@@ -785,7 +791,7 @@ async function loadHistory() {
   if (settings.history) {
     const all = (await dbTx("readonly", (s) => s.getAll())) || [];
     for (const r of all.sort((a, b) => a.at - b.at).slice(-HISTORY_MAX)) {
-      const e = { id: r.id, from: r.from, at: r.at, saved: !!r.saved };
+      const e = { id: r.id, from: r.from, at: r.at, saved: !!r.saved, uri: r.uri, where: r.where };
       if (r.text != null) e.text = r.text;
       else if (r.store) { try { e.file = await o.getFile(r.store, r.name, r.type, r.lastModified); e.store = r.store; keep.add(r.store); } catch { continue; } }
       else e.file = new File([r.blob], r.name, { type: r.type || "" });
@@ -814,20 +820,26 @@ function addReceived(e, persist) {
     const thumb = isImg && f.size < 30e6 ? `<img class="thumb" src="${e.url}" alt="" loading="lazy">` : isVid ? `<video class="thumb" src="${e.url}#t=0.1" muted playsinline preload="metadata"></video>` : `<span class="thumb">${esc(extOf(f.name) || "fichier")}</span>`;
     el.innerHTML = `${thumb}
       <div class="info"><div class="t">${esc(f.name)}</div><div class="s">${fmtSize(f.size)} · ${esc(e.from)} · <span class="ago">${fmtAgo(e.at)}</span></div></div>
-      <div class="btns">${canShareFiles([f]) ? `<button class="ghost mini sh" title="Partager / enregistrer dans Photos">${I.share}</button>` : ""}<button class="mini dl" title="Enregistrer">${I.down}</button></div>`;
+      <div class="btns">${canShareFiles([f]) ? `<button class="ghost mini sh" title="Partager / enregistrer dans Photos">${I.share}</button>` : ""}${NATIVE ? `<button class="ghost mini op hidden" title="Ouvrir le fichier">${I.open}</button><button class="ghost mini fo hidden" title="Ouvrir le dossier">${I.folder}</button>` : ""}<button class="mini dl" title="Enregistrer">${I.down}</button></div>`;
     const dl = $(".dl", el);
-    const markSaved = (store) => {
+    const op = $(".op", el), fo = $(".fo", el);
+    const showOpen = () => { if (e.uri) { op?.classList.remove("hidden"); fo?.classList.remove("hidden"); } };
+    if (op) op.onclick = () => openSaved(e, "file");
+    if (fo) fo.onclick = () => openSaved(e, "folder");
+    const markSaved = (store, r) => {
+      if (r && r.uri) { e.uri = r.uri; e.where = r.where; }
+      showOpen();
       dl.innerHTML = I.check; dl.title = "Déjà enregistré"; dl.classList.add("saved");
       if (store && !e.saved) { e.saved = true; markSavedDB(e); renderReceivedHead(); }
     };
     if (e.saved) markSaved(false);
     dl.onclick = async () => {
       if (e.saved && !confirm("Ce fichier est déjà enregistré sur l'appareil. L'enregistrer une deuxième fois ?")) return;
-      if (await download(f, e.url) !== false) markSaved(true);
+      const r = await download(f, e.url); if (r !== false) markSaved(true, r);
     };
     e.autoSaving = null;
     if (persist && NATIVE && settings.autoSave !== false) {
-      e.autoSaving = nat().then((n) => n.saveToDevice(f)).then(() => markSaved(true), (err) => { e.autoSaving = null; toast("Enregistrement auto impossible : " + (err.message || err)); });
+      e.autoSaving = nat().then((n) => n.saveToDevice(f)).then((r) => markSaved(true, r), (err) => { e.autoSaving = null; toast("Enregistrement auto impossible : " + (err.message || err)); });
     }
     const sh = $(".sh", el); if (sh) sh.onclick = () => shareFiles([f]);
     $(".thumb", el).onclick = () => view(e);
@@ -851,12 +863,22 @@ async function shareFiles(files) {
 }
 async function download(file, url) {
   if (NATIVE) {
-    try { const r = await (await nat()).saveToDevice(file); toast(`Enregistré dans ${r.where === "galerie" ? "la Galerie › Passalis" : "Téléchargements › Passalis"} ✓`); return true; }
+    try { const r = await (await nat()).saveToDevice(file); toast(`Enregistré dans ${r.where === "galerie" ? "la Galerie › Passalis" : "Téléchargements › Passalis"} ✓`); return r || true; }
     catch (e) { toast("Échec de l'enregistrement : " + (e.message || e)); return false; }
   }
   const a = document.createElement("a");
   a.href = url || URL.createObjectURL(file); a.download = file.name.split("/").pop(); a.rel = "noopener";
   document.body.append(a); a.click(); a.remove();
+}
+async function openSaved(e, what) {
+  try {
+    const n = await nat();
+    if (what === "file") await n.P.openUri({ uri: e.uri, mime: e.file?.type || "*/*" });
+    else await n.P.openFolder({ where: e.where || "", mime: e.file?.type || "" });
+  } catch (err) {
+    const m = String(err && err.message || err);
+    toast(/not implemented|unimplemented|n'existe|not a function/i.test(m) ? "Mets à jour l'appli Android pour cette fonction (Réglages › Nouveautés)" : m);
+  }
 }
 function view(e) {
   const f = e.file, body = $("#viewBody");
@@ -878,7 +900,8 @@ $("#btnSaveAll").onclick = async () => {
   const files = todo.map((e) => e.file);
   if (canShareFiles(files) && matchMedia("(hover:none)").matches && !NATIVE) return shareFiles(files);
   for (const e of todo) {
-    if (await download(e.file, e.url) !== false) { const b = $(`#received .item[data-id="${e.id}"] .dl`); if (b) { b.innerHTML = I.check; b.classList.add("saved"); b.title = "Déjà enregistré"; } e.saved = true; markSavedDB(e); }
+    const r = await download(e.file, e.url);
+    if (r !== false) { if (r && r.uri) { e.uri = r.uri; e.where = r.where; const it = $(`#received .item[data-id="${e.id}"]`); $$(".op,.fo", it).forEach((x) => x.classList.remove("hidden")); } const b = $(`#received .item[data-id="${e.id}"] .dl`); if (b) { b.innerHTML = I.check; b.classList.add("saved"); b.title = "Déjà enregistré"; } e.saved = true; markSavedDB(e); }
     await new Promise((r) => setTimeout(r, 350));
   }
   renderReceivedHead();
@@ -1632,8 +1655,8 @@ function openSettings() {
   $("#setHistory").checked = settings.history;
   $("#setHeic").checked = settings.heic !== false;
   $("#setAuto").checked = settings.autoSave !== false;
-  $("#setClip").checked = !!settings.clipSync; $("#setClip").closest(".row").classList.toggle("hidden", !auth);
-  renderTrusted(); renderAccount();
+  $("#setClip").checked = !!settings.clipSync; $("#setClip").closest(".set-row").classList.toggle("hidden", !auth);
+  renderTrusted(); renderAccount(); paintSeg();
   $("#verLine").textContent = `Passalis ${APP_VERSION}` + (nativeInfo ? ` · appli Android ${nativeInfo.versionName}` : NATIVE ? "" : " · version web");
   const ib = $("#installBox");
   if (isStandalone() || NATIVE) ib.classList.add("hidden");
@@ -1657,7 +1680,13 @@ $("#setNotif").addEventListener("change", async (e) => {
     if (p !== "granted") { e.target.checked = false; toast("Notifications refusées par le navigateur"); }
   }
 });
-$("#setSave").onclick = async () => {
+function paintSeg() { $$("#segTheme button").forEach((b) => b.classList.toggle("on", b.dataset.v === $("#setTheme").value)); }
+$("#segTheme").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b) return; $("#setTheme").value = b.dataset.v; paintSeg(); applySettings(); });
+$("#setName").addEventListener("change", () => applySettings());
+$("#setName").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); ev.target.blur(); } });
+$$("#dlgSettings .switch").forEach((x) => x.addEventListener("change", () => setTimeout(applySettings, 0)));
+let setToastT = null;
+async function applySettings() {
   const n = $("#setName").value.trim().slice(0, 40);
   if (n && n !== me.name) {
     me.name = n; ls.set("name", n); renderMe();
@@ -1670,8 +1699,8 @@ $("#setSave").onclick = async () => {
   ls.set("settings", settings); applyTheme();
   if (hadHistory && !settings.history) await dbTx("readwrite", (s) => s.clear());
   if (!hadHistory && settings.history) for (const e of [...received].reverse()) await saveEntry(e);
-  $("#dlgSettings").close(); toast("Réglages enregistrés");
-};
+  clearTimeout(setToastT); setToastT = setTimeout(() => toast("Enregistré ✓"), 250);
+}
 
 /* ================= Onglets ================= */
 const TABS = ["send", "recv", "secret", "devices"];
@@ -1774,4 +1803,5 @@ if (ls.get("seenVersion", null) !== APP_VERSION) setTimeout(() => { if (!documen
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
 
 window.__passalis = { me, allPeers, sendFiles, sendText, conns, received };
+$("#dlgSettings").addEventListener("close", () => { const n = $("#setName").value.trim(); if (n && n !== me.name) applySettings(); });
 })();

@@ -348,24 +348,50 @@
 </dialog>
 
 <!-- Réglages -->
-<dialog id="dlgSettings" class="sheet">
-  <div class="grab"></div>
-  <h2>Réglages</h2>
-  <div class="field"><span>Compte</span><div id="accountBox" class="accountbox"></div></div>
-  <label class="field"><span>Nom de l'appareil</span><input id="setName" maxlength="40"></label>
-  <label class="field"><span>Thème</span>
-    <select id="setTheme"><option value="auto">Automatique</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
-  </label>
-  <label class="row"><span>Notifications de réception</span><input type="checkbox" id="setNotif" class="switch"></label>
-  <label class="row native-only"><span>Enregistrer automatiquement les fichiers reçus <small class="muted">(Galerie / Téléchargements › Passalis)</small></span><input type="checkbox" id="setAuto" class="switch"></label>
-  <label class="row"><span>Convertir les photos HEIC en JPEG pour Android / PC</span><input type="checkbox" id="setHeic" class="switch"></label>
-  <label class="row"><span>Presse-papiers partagé entre mes appareils</span><input type="checkbox" id="setClip" class="switch"></label>
-  <label class="row"><span>Conserver l'historique des fichiers reçus</span><input type="checkbox" id="setHistory" class="switch"></label>
-  <div class="field"><span>Appareils de confiance <small class="muted">(acceptation automatique)</small></span><div id="trustedList" class="trusted"></div></div>
-  <div id="installBox" class="install hidden"></div>
-  <div class="verbox"><span id="verLine" class="small"></span><button class="text-btn" id="btnNews">Nouveautés</button></div>
-  <p class="muted small about">Passalis · transferts directs d'appareil à appareil, chiffrés de bout en bout (WebRTC/DTLS). Les fichiers ne passent jamais par un serveur. AMN Conseil.</p>
-  <div class="actions"><button class="ghost" data-close>Fermer</button><button id="setSave">Enregistrer</button></div>
+<dialog id="dlgSettings" class="sheet settings">
+  <div class="set-head"><div class="grab"></div><h2>Réglages</h2><button class="ghost mini set-x" data-close title="Fermer">✕</button></div>
+  <div class="set-body">
+    <div class="set-group">
+      <div class="set-title">Compte</div>
+      <div id="accountBox" class="accountbox"></div>
+    </div>
+    <div class="set-group">
+      <div class="set-title">Cet appareil</div>
+      <div class="set-card">
+        <label class="set-row"><span class="ic">🏷️</span><span class="lb">Nom</span><input id="setName" maxlength="40" class="set-input" enterkeyhint="done"></label>
+        <div class="set-row"><span class="ic">🎨</span><span class="lb">Thème</span>
+          <div class="seg" id="segTheme"><button data-v="auto">Auto</button><button data-v="light">Clair</button><button data-v="dark">Sombre</button></div>
+          <input type="hidden" id="setTheme"></div>
+      </div>
+    </div>
+    <div class="set-group">
+      <div class="set-title">Réception</div>
+      <div class="set-card">
+        <label class="set-row"><span class="ic">🔔</span><span class="lb">Notifications</span><input type="checkbox" id="setNotif" class="switch"></label>
+        <label class="set-row native-only"><span class="ic">💾</span><span class="lb">Enregistrement auto<small>Galerie / Téléchargements › Passalis</small></span><input type="checkbox" id="setAuto" class="switch"></label>
+        <label class="set-row"><span class="ic">🕘</span><span class="lb">Garder l'historique</span><input type="checkbox" id="setHistory" class="switch"></label>
+      </div>
+    </div>
+    <div class="set-group">
+      <div class="set-title">Envoi</div>
+      <div class="set-card">
+        <label class="set-row"><span class="ic">🖼️</span><span class="lb">Photos HEIC → JPEG<small>Pour Android et PC</small></span><input type="checkbox" id="setHeic" class="switch"></label>
+        <label class="set-row"><span class="ic">📋</span><span class="lb">Presse-papiers partagé<small>Entre mes appareils</small></span><input type="checkbox" id="setClip" class="switch"></label>
+      </div>
+    </div>
+    <div class="set-group">
+      <div class="set-title">Appareils de confiance <small>acceptés sans confirmation</small></div>
+      <div id="trustedList" class="set-card trusted"></div>
+    </div>
+    <div id="installBox" class="install hidden"></div>
+    <div class="set-group">
+      <div class="set-title">À propos</div>
+      <div class="set-card">
+        <button class="set-row set-link" id="btnNews"><span class="ic">✨</span><span class="lb">Nouveautés<small id="verLine"></small></span><span class="chev">›</span></button>
+      </div>
+      <p class="muted small about">Transferts directs d'appareil à appareil, chiffrés de bout en bout. Les fichiers ne passent jamais par un serveur. AMN Conseil.</p>
+    </div>
+  </div>
 </dialog>
 
 <div id="multiBar" class="multibar hidden">

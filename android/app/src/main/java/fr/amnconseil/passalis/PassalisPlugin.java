@@ -262,6 +262,44 @@ public class PassalisPlugin extends Plugin {
         return uri.toString();
     }
 
+    /** Ouvre un fichier enregistré avec l'appli adaptée (galerie, lecteur PDF…). */
+    @PluginMethod
+    public void openUri(PluginCall call) {
+        try {
+            Uri uri = Uri.parse(call.getString("uri", ""));
+            String mime = call.getString("mime", "*/*");
+            if ("file".equals(uri.getScheme())) uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", new File(uri.getPath()));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, mime == null || mime.isEmpty() ? "*/*" : mime);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(Intent.createChooser(i, "Ouvrir avec").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            call.resolve();
+        } catch (Exception e) { call.reject("Aucune appli pour ouvrir ce fichier"); }
+    }
+
+    /** Ouvre le dossier Passalis où le fichier a été rangé (gestionnaire de fichiers). */
+    @PluginMethod
+    public void openFolder(PluginCall call) {
+        String mime = call.getString("mime", "");
+        boolean gallery = "galerie".equals(call.getString("where", ""));
+        String dir = !gallery ? "Download" : mime.startsWith("video/") ? "Movies" : mime.startsWith("audio/") ? "Music" : "Pictures";
+        Context ctx = getContext();
+        try {
+            Uri u = Uri.parse("content://com.android.externalstorage.documents/document/primary%3A" + dir + "%2FPassalis");
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, "vnd.android.document/directory");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            call.resolve(); return;
+        } catch (Exception ignored) {}
+        try {
+            Intent i = gallery ? Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY) : new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            call.resolve();
+        } catch (Exception e) { call.reject("Impossible d'ouvrir le dossier"); }
+    }
+
     @PluginMethod
     public void deleteFile(PluginCall call) {
         String p = call.getString("path", "");
