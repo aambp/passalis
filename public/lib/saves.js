@@ -215,6 +215,7 @@ function wire() {
     try { await api("/" + cur.id, { method: "DELETE" }); list = list.filter((x) => x.id !== cur.id); persist(); render(); $("#dlgSaved").close(); P.toast("Supprimé"); }
     catch (e) { P.toast(e.message); }
   };
+  $("#adPaste").onclick = async () => { try { const t = (await navigator.clipboard.readText()).trim(); if (t) $("#adText").value = t; else P.toast("Presse-papiers vide"); } catch { P.toast("Colle avec un appui long dans le champ"); $("#adText").focus(); } };
   $("#adPick").onclick = () => $("#adFile").click();
   $("#adFile").onchange = (e) => { addFile = e.target.files[0] || null; $("#adFileName").textContent = addFile ? "🖼️ " + addFile.name : ""; e.target.value = ""; };
   $("#adForm").onsubmit = async (e) => {
