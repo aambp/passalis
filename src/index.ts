@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { handleAuth, userFromRequest } from "./auth";
 import { handleDrops, purgeExpired, touchDevice } from "./drops";
 import { handleMsgs, purgeMsgs } from "./msgs";
+import { handleSaves, purgeSaves } from "./saves";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -67,6 +68,7 @@ export default {
     if (url.pathname.startsWith("/api/auth/")) return handleAuth(req, env, url.pathname);
     if (/^\/api\/(drops|inbox|devices)(\/|$)/.test(url.pathname)) return handleDrops(req, env, url);
     if (/^\/api\/msg(\/|$)/.test(url.pathname)) return handleMsgs(req, env, url);
+    if (/^\/api\/saves(\/|$)/.test(url.pathname)) return handleSaves(req, env, url);
     // Page de lecture d'un message secret « serveur »
     if (/^\/s\/[a-z0-9]{20}$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL("/s", url), req));
     // Page de téléchargement d'un lien
@@ -112,6 +114,7 @@ export default {
   async scheduled(_c: ScheduledController, env: Env) {
     await purgeExpired(env);
     await purgeMsgs(env);
+    await purgeSaves(env);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -123,6 +126,12 @@ export class Room extends DurableObject<Env> {
 
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    // Notification interne (ex. « Enregistrés » modifiés) relayée à tous les appareils de la salle
+    if (url.pathname === "/notify" && req.method === "POST") {
+      const body = (await req.text()).slice(0, 2000);
+      for (const { ws } of this.live()) try { ws.send(body); } catch {}
+      return new Response("ok");
+    }
     const peer: Peer = {
       id: url.searchParams.get("id")!,
       uid: (url.searchParams.get("uid") || "").slice(0, 40),

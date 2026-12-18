@@ -92,6 +92,7 @@ function detectDevice() {
 }
 const DEVICE_LABEL = { iphone: "iPhone", ipad: "iPad", android: "Android", tablette: "Tablette", mac: "Mac", windows: "PC Windows", linux: "Linux", appareil: "Appareil" };
 const I = {
+  bookmark: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
   open: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.5h3"/></svg>',
@@ -179,6 +180,7 @@ function connectRoom(room) {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "peers") { r.peers = new Map(m.peers.map((p) => [p.id, p])); renderPeers(); }
     else if (m.type === "signal") onSignal(m.from, m.data);
+    else if (m.type === "saves") window.PassalisSaves?.sync();
   };
   ws.onclose = () => {
     clearInterval(r.ping);
@@ -225,7 +227,7 @@ function setAuth(a, expired) {
   // Les connexions existantes gardent leurs anciens serveurs ICE : on repart de zéro
   for (const c of [...conns.values()]) if (!c.dc || c.dc.readyState !== "open") c.destroy();
   if (expired) toast("Session expirée : reconnecte-toi pour utiliser le relais");
-  updateRelayPill(); renderAccount();
+  updateRelayPill(); renderAccount(); window.PassalisSaves?.onAuth();
   if (a) { iceServers(); joinRoom("account"); refreshDevices().then(pollInbox); }
   else { leaveRoom("account"); ls.set("vault", null); myDevices = []; ls.set("myDevices", []); renderMine(); }
 }
@@ -1499,8 +1501,9 @@ function setPending(p) {
   pending = p;
   const b = $("#pendingBanner");
   const what = p.files ? (p.files.length > 1 ? `${p.files.length} fichiers` : esc(p.files[0].name)) : "Un texte";
-  b.innerHTML = `<span class="av sm">${p.files ? I.file : I.text}</span><div class="info"><b>${what}</b> prêt à envoyer<div class="muted small">Touche un appareil${allPeers().size > 1 ? " ou « Tous »" : ""}</div></div>${allPeers().size > 1 ? '<button class="mini all" title="Envoyer à tous">Tous</button>' : ""}<button class="ghost mini cl">${I.x}</button>`;
+  b.innerHTML = `<span class="av sm">${p.files ? I.file : I.text}</span><div class="info"><b>${what}</b> prêt à envoyer<div class="muted small">Touche un appareil${allPeers().size > 1 ? " ou « Tous »" : ""}</div></div>${allPeers().size > 1 ? '<button class="mini all" title="Envoyer à tous">Tous</button>' : ""}<button class="ghost mini sv" title="Garder dans Enregistrés">${I.bookmark}</button><button class="ghost mini cl">${I.x}</button>`;
   $(".cl", b).onclick = clearPending;
+  $(".sv", b).onclick = async () => { const q = pending; if (await window.PassalisSaves?.fromPending(q)) clearPending(); };
   const all = $(".all", b); if (all) all.onclick = () => { target = "all"; const q = pending; clearPending(); q.files ? dispatchFiles(q.files) : dispatchText(q.text); };
   b.classList.remove("hidden");
 }
@@ -1710,7 +1713,7 @@ async function applySettings() {
 }
 
 /* ================= Onglets ================= */
-const TABS = ["send", "recv", "secret", "devices"];
+const TABS = ["send", "recv", "saved", "secret", "devices"];
 let curTab = ls.get("tab", "send");
 function setTab(t, anim) {
   if (!TABS.includes(t)) t = "send";
@@ -1725,6 +1728,7 @@ function setTab(t, anim) {
   if (t === "recv") $("#recvBanner").classList.add("hidden");
   if (t === "recv" && freshCount) { clearTimeout(freshT); freshT = setTimeout(clearFresh, 8000); }
   if (t === "secret") { myMsgs.forEach((m) => { if (m.st) m.seen = m.st.events.length; }); saveMyMsgs(); updateBadges(); }
+  window.dispatchEvent(new CustomEvent("passalis:tab", { detail: t }));
   scrollTo({ top: 0 });
 }
 $("#tabbar").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { haptic(8); setTab(b.dataset.tab, true); } });
@@ -1845,6 +1849,10 @@ checkUpdates();
 if (ls.get("seenVersion", null) !== APP_VERSION) setTimeout(() => { if (!document.querySelector("dialog[open]")) showNews(!!ls.get("seenVersion", null)); else ls.set("seenVersion", APP_VERSION); }, 1500);
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
 
-window.__passalis = { me, allPeers, sendFiles, sendText, conns, received };
+window.__passalis = { me, allPeers, sendFiles, sendText, conns, received,
+  getAuth: () => auth, authHeaders, toast, esc, copy, haptic, fmtAgo, setPending, setTab, openAccount, linkify, setAuthExpired: () => setAuth(null, true) };
+window.PassalisSaves?.init();
+{ const qs = new URLSearchParams(location.search); const sd = qs.get("send");
+  if (sd) { history.replaceState(null, "", "/"); setTab("send"); setPending({ text: sd.slice(0, 100000) }); } }
 $("#dlgSettings").addEventListener("close", () => { const n = $("#setName").value.trim(); if (n && n !== me.name) applySettings(); });
 })();

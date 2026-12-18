@@ -92,6 +92,30 @@
     </div>
   </div>
 
+  <!-- Onglet Enregistrés -->
+  <div class="pane hidden" data-pane="saved">
+    <div id="savedLogin" class="empty-state">
+      <div class="big">🔖</div>
+      <b>Garde tes liens et publications</b>
+      <p class="muted small">Publications Facebook, articles, vidéos, textes ou captures : enregistrés sur ton compte et retrouvés sur tous tes appareils.</p>
+      <button id="btnSavedLogin">Se connecter</button>
+    </div>
+    <div id="savedMain" class="hidden">
+      <div class="savedbar">
+        <input id="savedSearch" type="search" placeholder="Rechercher (titre, note, #tag, site…)" autocomplete="off">
+        <button id="btnSavedAdd" title="Ajouter">＋</button>
+        <button id="btnSavedTools" class="ghost" title="Extension & Raccourci iPhone">🧩</button>
+      </div>
+      <div class="tabs scroll" id="savedFilters"></div>
+      <section class="panel"><div id="savedList"></div></section>
+      <div id="savedEmpty" class="empty-state hidden">
+        <div class="big">🔖</div>
+        <b>Rien d'enregistré pour l'instant</b>
+        <p class="muted small">Depuis Facebook ou ton navigateur : <b>Partager → Passalis → 🔖</b>. Sur ordinateur, utilise l'extension (bouton 🧩).</p>
+      </div>
+    </div>
+  </div>
+
   <!-- Onglet Secrets -->
   <div class="pane hidden" data-pane="secret">
     <div class="hero-secret">
@@ -142,9 +166,75 @@
 <nav class="tabbar" id="tabbar">
   <button data-tab="send" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg><span>Envoyer</span></button>
   <button data-tab="recv"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 13 7 5h10l2 8v6H5z"/></svg><span>Reçus</span><b class="tb-badge hidden" id="tbRecv"></b></button>
+  <button data-tab="saved"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Enregistrés</span></button>
   <button data-tab="secret"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.5"/></svg><span>Secrets</span><b class="tb-badge hidden" id="tbSecret"></b></button>
   <button data-tab="devices"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="10" rx="1.5"/><path d="M5 19h7"/><rect x="16" y="8" width="6" height="12" rx="1.5"/></svg><span>Appareils</span><b class="tb-badge dot hidden" id="tbDev"></b></button>
 </nav>
+
+
+<!-- Enregistrés : détail / renommer -->
+<dialog id="dlgSaved" class="sheet">
+  <div class="grab"></div>
+  <h2>Enregistrement</h2>
+  <img id="svShot" class="svshot hidden" alt="" referrerpolicy="no-referrer">
+  <div id="svMeta" class="muted small svmeta"></div>
+  <label class="label">Titre (pour le retrouver)</label>
+  <input id="svTitle" maxlength="300" placeholder="Ex. Recette couscous de Tata Malika">
+  <label class="label">Note</label>
+  <textarea id="svNote" rows="2" maxlength="4000" style="min-height:64px"></textarea>
+  <label class="label">Tags (séparés par des virgules)</label>
+  <input id="svTags" maxlength="300" placeholder="recettes, voyage">
+  <div class="svbtns">
+    <button class="ghost" id="svOpen">Ouvrir</button><button class="ghost" id="svSend">Envoyer à un appareil</button>
+    <button class="ghost" id="svCopy">Copier</button><button class="ghost" id="svRead">Marquer lu</button>
+    <button class="ghost" id="svRefresh">Actualiser l'aperçu</button><button class="ghost danger" id="svDelete">Supprimer</button>
+  </div>
+  <div class="actions"><button class="ghost" data-close>Fermer</button><button id="svSave">Enregistrer</button></div>
+</dialog>
+
+<!-- Enregistrés : ajout -->
+<dialog id="dlgSaveAdd" class="sheet">
+  <div class="grab"></div>
+  <h2>🔖 Enregistrer</h2>
+  <form id="adForm">
+    <textarea id="adText" rows="3" maxlength="20000" placeholder="Lien (publication Facebook, article…) ou texte" style="min-height:76px"></textarea>
+    <div class="adfile"><button type="button" class="ghost" id="adPick">🖼️ Joindre une capture</button><span id="adFileName" class="muted small"></span></div>
+    <label class="label">Titre (facultatif : sinon celui de la page)</label>
+    <input id="adTitle" maxlength="300" placeholder="Nom pour bien le retrouver">
+    <label class="label">Note</label>
+    <input id="adNote" maxlength="4000" placeholder="Pourquoi je le garde…">
+    <label class="label">Tags</label>
+    <input id="adTags" maxlength="300" placeholder="recettes, à lire">
+    <div class="actions"><button type="button" class="ghost" data-close>Annuler</button><button id="adSubmit">Enregistrer</button></div>
+  </form>
+  <input id="adFile" type="file" accept="image/*" hidden>
+</dialog>
+
+<!-- Enregistrés : extension & Raccourci iPhone -->
+<dialog id="dlgSaveTools" class="sheet">
+  <div class="grab"></div>
+  <h2>🧩 Enregistrer de partout</h2>
+  <details open><summary><b>Android</b></summary>
+    <p class="muted small">Dans Facebook, Chrome… : <b>Partager → Passalis</b>, puis touche <b>🔖</b> dans le bandeau.</p></details>
+  <details><summary><b>Ordinateur : extension Chrome / Edge / Firefox</b></summary>
+    <p class="muted small">1. Télécharge <a href="/passalis-extension.zip" download>passalis-extension.zip</a> et décompresse-le.<br>
+    2. Chrome/Edge : <code>chrome://extensions</code> → <b>Mode développeur</b> → <b>Charger l'extension non empaquetée</b> → choisis le dossier.<br>
+    Firefox : <code>about:debugging</code> → <b>Ce Firefox</b> → <b>Charger un module temporaire</b> → <code>manifest.json</code>.<br>
+    3. Connecte-toi dans l'extension avec ton compte Passalis. Bouton dans la barre, clic droit sur une page ou un lien, ou <b>Alt+Maj+S</b>.</p></details>
+  <details><summary><b>iPhone : Raccourci « Enregistrer dans Passalis »</b></summary>
+    <p class="muted small">1. Crée une clé ci-dessous et copie-la.<br>
+    2. Appli <b>Raccourcis</b> → <b>+</b> → réglages (ⓘ) : active <b>Afficher dans la feuille de partage</b>, types : URL, texte, images.<br>
+    3. Action <b>Obtenir le contenu de l'URL</b> : URL <code>https://passalis.amn-conseil.fr/api/saves</code>, méthode <b>POST</b>, en-tête <code>Authorization</code> = <code>Bearer</code> + espace + ta clé, corps <b>Formulaire</b> : champ <code>text</code> = <i>Entrée du raccourci</i> (pour une capture : champ de type Fichier nommé <code>shot</code>).<br>
+    4. (Option) Action <b>Afficher une notification</b> « Enregistré ✓ ». Nomme-le « Passalis 🔖 ».</p></details>
+  <details><summary><b>Safari / tout navigateur : favori</b></summary>
+    <p class="muted small">Glisse ce lien dans tes favoris (ou copie-le et colle-le comme adresse d'un favori) : <a id="bmLink" class="chip" style="display:inline-flex">🔖 Passalis</a> <button type="button" class="text-btn" id="bmCopy">Copier</button></p></details>
+  <h3 style="margin:14px 0 6px;font-size:.95rem">Clés personnelles</h3>
+  <p class="muted small" style="margin:0 0 8px">Pour le Raccourci iPhone ou un autre outil. L'extension crée la sienne toute seule à la connexion.</p>
+  <div class="join" style="margin:0 0 8px"><input id="keyLabel" placeholder="Nom (ex. iPhone d'Abdenour)" maxlength="60" style="letter-spacing:0;text-align:left;font-size:1rem"><button type="button" id="btnKeyNew">Créer</button></div>
+  <div id="keyOut" class="banner hidden"><div class="info"><b>Copie-la maintenant</b>, elle ne sera plus affichée :<br><code id="keyVal" style="word-break:break-all"></code></div><button type="button" class="text-btn" id="keyCopy">Copier</button></div>
+  <div id="keysList" class="trusted"></div>
+  <div class="sheet-foot"><button class="ghost wide" data-close>Fermer</button></div>
+</dialog>
 
 <!-- Inputs cachés -->
 <input id="pickFiles" type="file" multiple hidden>
@@ -415,5 +505,6 @@
 
 <script src="/vendor/qrcode.js"></script>
 <script src="/app.js"></script>
+<script src="/lib/saves.js"></script>
 </body>
 </html>

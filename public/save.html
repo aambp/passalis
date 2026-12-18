@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Enregistrer — Passalis</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body{justify-content:center;align-items:center;padding:20px}
+  .card{width:100%;max-width:440px;background:var(--card-solid);border:1px solid var(--line);border-radius:24px;padding:18px 20px;box-shadow:var(--shadow)}
+  .brand{margin-bottom:10px}
+  .label{display:block;margin:10px 0 4px}
+  .src{word-break:break-all}
+  .done{text-align:center;padding:20px 0}.done .big{font-size:3rem}
+</style>
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="card">
+  <div class="brand"><img src="/logo.svg" alt=""><span>Passalis 🔖</span></div>
+  <div id="needLogin" class="hidden">
+    <p>Connecte-toi d'abord à Passalis dans ce navigateur.</p>
+    <a href="/" target="_blank"><button class="wide">Ouvrir Passalis</button></a>
+  </div>
+  <form id="f" class="hidden">
+    <div class="muted small src" id="src"></div>
+    <label class="label">Titre (pour le retrouver)</label>
+    <input id="title" maxlength="300">
+    <label class="label">Note</label>
+    <input id="note" maxlength="4000" placeholder="Pourquoi je le garde…">
+    <label class="label">Tags</label>
+    <input id="tags" maxlength="300" placeholder="recettes, à lire">
+    <div class="actions"><button type="button" class="ghost" onclick="window.close()">Annuler</button><button id="go">Enregistrer</button></div>
+    <p id="err" class="small" style="color:var(--danger)"></p>
+  </form>
+  <div id="ok" class="done hidden"><div class="big">✅</div><b>Enregistré</b><p class="muted small">Disponible sur tous tes appareils. Tu peux fermer cette fenêtre.</p></div>
+</div>
+<script src="/save.js"></script>
+</body>
+</html>

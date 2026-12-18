@@ -1,0 +1,28 @@
+:root{--navy:#22407f;--teal:#2aa39c;--ink:#15254a;--muted:#6b7385;--line:rgba(34,64,127,.14);--bg:#f4f7fc;--bg2:#e9effa;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--ink:#e8eefb;--muted:#93a0bd;--line:rgba(127,227,220,.16);--bg:#0b1328;--bg2:#16213f}}
+*{box-sizing:border-box}
+body{margin:0;width:340px;padding:12px 14px;font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:15px}
+header img{width:24px;height:24px}
+header .muted{margin-left:auto;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.muted{color:var(--muted)}
+.hidden{display:none!important}
+label{display:block;margin:8px 0 3px;font-size:11px;color:var(--muted)}
+label.check{display:flex;gap:6px;align-items:flex-start;color:var(--ink);font-size:12px;margin-top:10px}
+input:not([type=checkbox]){width:100%;font:inherit;color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:7px 9px;outline:none;margin-bottom:4px}
+input:focus{border-color:var(--teal)}
+.url{font-size:11px;word-break:break-all;max-height:30px;overflow:hidden}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:8px 12px;cursor:pointer;color:#fff;background:linear-gradient(135deg,#22407f,#2a7f97 55%,#2aa39c)}
+button:disabled{opacity:.6}
+button.ghost{background:var(--bg2);color:var(--ink);border:1px solid var(--line)}
+button.link{background:none;color:var(--teal);padding:0}
+#login button{width:100%;margin-top:4px}
+.row{display:flex;gap:8px;margin-top:12px}.row button:last-child{flex:1}
+.err{color:#d64545;margin:6px 0 0;min-height:0}
+.hint{font-size:11px;margin:8px 0 0}
+h4{margin:12px 0 4px;font-size:12px}
+.recent{display:flex;flex-direction:column;gap:2px;max-height:150px;overflow:auto}
+.recent a{color:var(--ink);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 0;border-bottom:1px solid var(--line)}
+.recent a:hover{color:var(--teal)}
+.foot{display:flex;justify-content:space-between;margin-top:10px;font-size:12px}
+.foot a{color:var(--teal)}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header><img src="icons/icon-32.png" alt=""><b>Passalis</b><span class="muted" id="who"></span></header>
+
+<form id="login" class="hidden">
+  <p class="muted">Connecte-toi avec ton compte Passalis pour enregistrer depuis ce navigateur.</p>
+  <input id="email" type="email" placeholder="E-mail" autocomplete="username" required>
+  <input id="password" type="password" placeholder="Mot de passe" autocomplete="current-password" required>
+  <button id="btnLogin">Se connecter</button>
+  <p class="err" id="lerr"></p>
+</form>
+
+<form id="saveForm" class="hidden">
+  <label>Titre (pour le retrouver)</label>
+  <input id="title" maxlength="300">
+  <div class="muted url" id="url"></div>
+  <label>Note</label>
+  <input id="note" maxlength="4000" placeholder="Pourquoi je le garde…">
+  <label>Tags</label>
+  <input id="tags" maxlength="300" placeholder="recettes, à lire">
+  <label class="check"><input type="checkbox" id="shot"> Joindre une capture de la page (garde le contenu même si la publication disparaît)</label>
+  <div class="row">
+    <button type="button" class="ghost" id="btnSend" title="Ouvrir Passalis pour l'envoyer à un appareil">📲 Envoyer</button>
+    <button id="btnSave">🔖 Enregistrer</button>
+  </div>
+  <p class="err" id="serr"></p>
+  <p class="hint muted">Facebook : clic droit sur la date d'une publication → « Enregistrer ce lien », ou coche la capture.</p>
+  <h4>Récents</h4>
+  <div id="recent" class="recent"></div>
+  <div class="foot"><a href="https://passalis.amn-conseil.fr/" target="_blank">Ouvrir Passalis</a><button type="button" class="link" id="btnLogout">Déconnexion</button></div>
+</form>
+<script type="module" src="popup.js"></script>
+</body>
+</html>
