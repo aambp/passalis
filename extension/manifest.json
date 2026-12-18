@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Passalis — Enregistrer",
+  "short_name": "Passalis",
+  "version": "1.0.0",
+  "description": "Garde les publications Facebook, articles et liens dans Passalis, synchronisés sur tous tes appareils.",
+  "author": "AMN Conseil",
+  "homepage_url": "https://passalis.amn-conseil.fr",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "action": { "default_title": "Enregistrer dans Passalis", "default_popup": "popup.html", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "background": { "service_worker": "background.js", "scripts": ["background.js"], "type": "module" },
+  "permissions": ["contextMenus", "activeTab", "storage"],
+  "host_permissions": ["https://passalis.amn-conseil.fr/*"],
+  "commands": {
+    "save-page": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Enregistrer la page dans Passalis" }
+  },
+  "browser_specific_settings": { "gecko": { "id": "passalis@amn-conseil.fr", "strict_min_version": "121.0" } }
+}

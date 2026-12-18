@@ -351,3 +351,31 @@ main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
   .join input,.join button{min-height:46px;font-size:.95rem!important}
 }
 @media (min-width:900px) and (max-width:1060px){ .brand span{display:none} }
+
+/* ---------- Enregistrés ---------- */
+.savedbar{display:flex;gap:8px;margin:6px 0 4px}
+.savedbar input{flex:1}
+.savedbar button{flex:none;padding:0 .95em;font-size:1.15rem}
+#savedFilters:empty{display:none}
+#savedList .item:first-child{border-top:0}
+.item.saved{cursor:pointer;align-items:flex-start}
+.item.saved .thumb{width:54px;height:54px}
+.thumb.emoji{font-size:1.5rem;text-transform:none}
+.item.saved .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.item.saved .note{white-space:normal;color:var(--ink);opacity:.8}
+.tagline{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tagline span{font-size:.72rem;color:var(--teal);background:var(--glow);border-radius:8px;padding:1px 7px;font-weight:600}
+.item .more{flex:none;padding:.3em .7em;font-size:1.1rem;line-height:1}
+.svshot{display:block;width:100%;max-height:220px;object-fit:contain;border-radius:14px;background:var(--bg2);margin-bottom:8px}
+.svmeta{word-break:break-word;margin-bottom:6px;max-height:140px;overflow:auto}
+.svtext{white-space:pre-wrap;color:var(--ink);margin-top:4px}
+.sheet .label{display:block;margin:10px 0 4px}
+.svbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
+.svbtns button{padding:.55em .6em;font-size:.84rem}
+button.ghost.danger{color:var(--danger)}
+.adfile{display:flex;align-items:center;gap:10px;margin-top:8px}
+.adfile button{padding:.5em .9em;font-size:.85rem}
+#dlgSaveTools details{background:var(--bg2);border-radius:14px;padding:10px 12px;margin:6px 0}
+#dlgSaveTools summary{cursor:pointer}
+#dlgSaveTools code{font-size:.78rem;background:var(--card-solid);padding:1px 5px;border-radius:6px}
+#dlgSaveTools .trow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
