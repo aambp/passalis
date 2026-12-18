@@ -197,14 +197,13 @@
   <div class="grab"></div>
   <h2>🔖 Enregistrer</h2>
   <form id="adForm">
-    <textarea id="adText" rows="3" maxlength="20000" placeholder="Lien (publication Facebook, article…) ou texte" style="min-height:76px"></textarea>
-    <div class="adfile"><button type="button" class="ghost" id="adPaste">📋 Coller</button><button type="button" class="ghost" id="adPick">🖼️ Capture</button><span id="adFileName" class="muted small"></span></div>
-    <label class="label">Titre (facultatif : sinon celui de la page)</label>
-    <input id="adTitle" maxlength="300" placeholder="Nom pour bien le retrouver">
-    <label class="label">Note</label>
-    <input id="adNote" maxlength="4000" placeholder="Pourquoi je le garde…">
-    <label class="label">Tags</label>
-    <input id="adTags" maxlength="300" placeholder="recettes, à lire">
+    <textarea id="adText" rows="2" maxlength="20000" placeholder="Colle un lien ou écris une note…"></textarea>
+    <div class="adfile"><button type="button" class="ghost" id="adPaste">📋 Coller</button><button type="button" class="ghost" id="adPick">🖼️ Capture</button><span id="adKind" class="muted small"></span></div>
+    <div id="adLinkFields" class="hidden">
+      <input id="adTitle" maxlength="300" placeholder="Titre (sinon celui de la page)">
+      <input id="adNote" maxlength="4000" placeholder="Note (facultatif)">
+    </div>
+    <div class="adtags"><div id="adTagChips" class="tagpick"></div><input id="adTags" maxlength="300" placeholder="# tags (facultatif)"></div>
     <div class="actions"><button type="button" class="ghost" data-close>Annuler</button><button id="adSubmit">Enregistrer</button></div>
   </form>
   <input id="adFile" type="file" accept="image/*" hidden>

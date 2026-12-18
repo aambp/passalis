@@ -98,7 +98,7 @@ async function preview(url: string) {
       .on("title", { text(t) { if (title.length < 300) title += t.text; } });
     const ctl2 = new AbortController(); const t2 = setTimeout(() => ctl2.abort(), 3000);
     await rw.transform(res).text().catch(() => {}); clearTimeout(t2);
-    const dec = (s?: string) => (s || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+    const dec = (s?: string) => (s || "").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
     let ttl = dec(out["og:title"] || out["twitter:title"] || title);
     // Page de connexion Facebook renvoyée à la place de la publication : on n'en garde rien
     if (/^(facebook|log in|connexion|se connecter)/i.test(ttl) && !out["og:image"]) ttl = "";
