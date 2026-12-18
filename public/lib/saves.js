@@ -87,7 +87,9 @@ function matches(s) {
   const hay = [s.title, s.note, s.url, s.site, s.text, s.descr, s.tags.join(" ")].join(" ").toLowerCase();
   return query.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
 }
-const label = (s) => s.title || (s.text ? s.text.split("\n")[0].slice(0, 120) : "") || s.url || "Capture";
+const deco = document.createElement("textarea");
+const unent = (t) => (t && t.includes("&") ? ((deco.innerHTML = t), deco.value) : t);
+const label = (s) => unent(s.title) || (s.text ? s.text.split("\n")[0].slice(0, 120) : "") || s.url || "Capture";
 const ICON = { link: "🔗", text: "📝", image: "🖼️" };
 function siteIcon(s) {
   const h = (s.site || "").toLowerCase() + " " + (s.url || "");
@@ -135,10 +137,10 @@ function open(s) {
 async function openDetail(s) {
   cur = s;
   const d = $("#dlgSaved");
-  $("#svTitle").value = s.title || "";
+  $("#svTitle").value = unent(s.title) || "";
   $("#svNote").value = s.note || "";
   $("#svTags").value = s.tags.join(", ");
-  $("#svMeta").innerHTML = [s.url ? `<a href="${P.esc(s.url)}" target="_blank" rel="noopener noreferrer">${P.esc(s.url)}</a>` : "", s.descr ? P.esc(s.descr) : "",
+  $("#svMeta").innerHTML = [s.url ? `<a href="${P.esc(s.url)}" target="_blank" rel="noopener noreferrer">${P.esc(s.url)}</a>` : "", s.descr ? P.esc(unent(s.descr)) : "",
     s.text ? `<div class="svtext">${P.linkify(s.text)}</div>` : ""].filter(Boolean).join("<br>");
   const img = $("#svShot"); img.classList.toggle("hidden", !s.shot && !s.image);
   img.src = s.shot ? await shotSrc(s.id) : s.image || "";
@@ -163,10 +165,24 @@ function openAdd(pre = {}) {
   addFile = pre.file || null;
   $("#adText").value = pre.text || pre.url || "";
   $("#adTitle").value = ""; $("#adNote").value = ""; $("#adTags").value = filter.startsWith("#") ? filter.slice(1) : "";
-  $("#adFileName").textContent = addFile ? "🖼️ " + (addFile.name || "image") : "";
+  renderTagPick(); adapt();
   $("#dlgSaveAdd").showModal();
-  setTimeout(() => (pre.text || pre.file ? $("#adTitle") : $("#adText")).focus(), 120);
+  setTimeout(() => (isLink() || addFile ? $("#adTitle") : $("#adText")).focus(), 120);
   return new Promise((r) => (addResolve = r));
+}
+
+const isLink = () => /https?:\/\/\S+/i.test($("#adText").value);
+/** N'affiche titre + note que pour un lien ou une capture : une note se suffit à elle-même. */
+function adapt() {
+  const t = $("#adText"), link = isLink();
+  t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, innerHeight * 0.4) + "px";
+  $("#adLinkFields").classList.toggle("hidden", !(link || addFile));
+  $("#adKind").textContent = addFile ? "🖼️ capture jointe ✕" : link ? "🔗 lien" : t.value.trim() ? "📝 note" : "";
+  $("#adKind").style.cursor = addFile ? "pointer" : "";
+}
+function renderTagPick() {
+  const cur = new Set($("#adTags").value.split(/[,#]/).map((x) => x.trim().toLowerCase()).filter(Boolean));
+  $("#adTagChips").innerHTML = allTags().slice(0, 12).map((t) => `<button type="button" data-t="${P.esc(t)}" class="${cur.has(t) ? "on" : ""}">#${P.esc(t)}</button>`).join("");
 }
 
 /* ---------- Clés : extension & Raccourci iPhone ---------- */
@@ -215,9 +231,19 @@ function wire() {
     try { await api("/" + cur.id, { method: "DELETE" }); list = list.filter((x) => x.id !== cur.id); persist(); render(); $("#dlgSaved").close(); P.toast("Supprimé"); }
     catch (e) { P.toast(e.message); }
   };
-  $("#adPaste").onclick = async () => { try { const t = (await navigator.clipboard.readText()).trim(); if (t) $("#adText").value = t; else P.toast("Presse-papiers vide"); } catch { P.toast("Colle avec un appui long dans le champ"); $("#adText").focus(); } };
+  $("#adPaste").onclick = async () => { try { const t = (await navigator.clipboard.readText()).trim(); if (t) { $("#adText").value = t; adapt(); } else P.toast("Presse-papiers vide"); } catch { P.toast("Colle avec un appui long dans le champ"); $("#adText").focus(); } };
   $("#adPick").onclick = () => $("#adFile").click();
-  $("#adFile").onchange = (e) => { addFile = e.target.files[0] || null; $("#adFileName").textContent = addFile ? "🖼️ " + addFile.name : ""; e.target.value = ""; };
+  $("#adFile").onchange = (e) => { addFile = e.target.files[0] || null; e.target.value = ""; adapt(); };
+  $("#adKind").onclick = () => { if (addFile) { addFile = null; adapt(); } };
+  $("#adText").addEventListener("input", adapt);
+  $("#adTags").addEventListener("input", renderTagPick);
+  $("#adTagChips").onclick = (e) => {
+    const b = e.target.closest("[data-t]"); if (!b) return;
+    const set = $("#adTags").value.split(/[,#]/).map((x) => x.trim()).filter(Boolean);
+    const i = set.findIndex((x) => x.toLowerCase() === b.dataset.t);
+    if (i >= 0) set.splice(i, 1); else set.push(b.dataset.t);
+    $("#adTags").value = set.join(", "); renderTagPick();
+  };
   $("#adForm").onsubmit = async (e) => {
     e.preventDefault();
     const raw = $("#adText").value.trim();
@@ -225,7 +251,8 @@ function wire() {
     const isUrl = /^https?:\/\/\S+$/i.test(raw);
     const btn = $("#adSubmit"); btn.disabled = true;
     try {
-      const s = await add({ url: isUrl ? raw : "", text: isUrl ? "" : raw, title: $("#adTitle").value.trim(), note: $("#adNote").value.trim(), tags: $("#adTags").value, file: addFile });
+      const extra = isLink() || addFile;
+      const s = await add({ url: isUrl ? raw : "", text: isUrl ? "" : raw, title: extra ? $("#adTitle").value.trim() : "", note: extra ? $("#adNote").value.trim() : "", tags: $("#adTags").value, file: addFile });
       $("#dlgSaveAdd").close(); addResolve?.(s); addResolve = null;
     } catch (err) { P.toast(err.message); } finally { btn.disabled = false; }
   };

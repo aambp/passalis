@@ -353,6 +353,13 @@ main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 @media (min-width:900px) and (max-width:1060px){ .brand span{display:none} }
 
 /* ---------- Enregistrés ---------- */
+#adText{min-height:60px;max-height:40vh;resize:none;overflow:auto}
+#adLinkFields input,.adtags input{margin-top:8px}
+.adtags input{font-size:.9rem;padding:.55em .9em}
+.tagpick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tagpick:empty{display:none}
+.tagpick button{padding:.3em .75em;font-size:.8rem;font-weight:600;background:var(--bg2);color:var(--ink2,var(--ink));border:1px solid var(--line);border-radius:999px}
+.tagpick button.on{background:var(--glow);color:var(--teal);border-color:var(--teal)}
 .savedbar{display:flex;gap:8px;margin:6px 0 4px}
 .savedbar input{flex:1}
 .savedbar button{flex:none;padding:0 .95em;font-size:1.15rem}
