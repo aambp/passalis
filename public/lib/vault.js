@@ -146,6 +146,9 @@ async function setup() {
   if (!$("#vAck").checked) return P.toast("Coche la case : sans le code, le coffre est irrécupérable");
   const btn = $("#vSetupBtn"); btn.disabled = true; btn.textContent = "Création…";
   try {
+    // Un coffre a peut-être été créé depuis un autre appareil entre-temps
+    await fetchMeta().catch(() => {});
+    if (meta) { $("#vNewCode").value = $("#vNewCode2").value = ""; render(); P.toast("Tu as déjà un coffre : entre ton code maître pour l'ouvrir"); setTimeout(() => $("#vCode").focus(), 150); return; }
     const raw = rnd(32), k = await aesKey(raw);
     const m = await wrapDek(a, raw);
     const kp = await newKeyPair(k);
@@ -738,6 +741,7 @@ function wire() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") hiddenAt = Date.now();
     else if (dek && hiddenAt && Date.now() - hiddenAt > 30000) lock("Coffre verrouillé");
+    else if (!meta && P.getAuth() && $('[data-pane="vault"]:not(.hidden)')) fetchMeta().then(render).catch(() => {});
   });
   window.addEventListener("passalis:tab", async (e) => {
     if (e.detail !== "vault") return;
@@ -748,7 +752,11 @@ function wire() {
 }
 
 let inited = false;
-function init() { if (inited || !window.__passalis) return; inited = true; P = window.__passalis; loadCache(); meta = cache.meta || null; wire(); render(); }
+function init() {
+  if (inited || !window.__passalis) return; inited = true; P = window.__passalis; loadCache(); meta = cache.meta || null; wire(); render();
+  if (P.getAuth()) fetchMeta().then(render).catch(() => {});
+  $("#vHaveOne")?.addEventListener("click", async () => { try { await fetchMeta(); } catch (e) { return P.toast(e.message); } render(); if (meta) setTimeout(() => $("#vCode").focus(), 150); else P.toast("Aucun coffre sur le compte " + (P.getAuth()?.email || "") + " : crée-le ici, ou connecte-toi au compte qui l'a."); });
+}
 function onAuth() { if (!P) return; lock(); cache = { items: {}, since: 0 }; meta = null; try { localStorage.removeItem(LS); } catch {} if (P.getAuth()) fetchMeta().then(render).catch(() => {}); render(); }
 window.PassalisVault = { init, onAuth, lock, fromSave, isOpen: () => !!dek };
 init();

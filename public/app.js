@@ -13,7 +13,7 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "3.0.0";
+const APP_VERSION = "3.0.1";
 const NEWS = [
   { v: "3.0.0", date: "23/12/2026", items: [
     "Nouvel onglet Coffre : coffre-fort chiffré de bout en bout (identifiants, codes, cartes, documents, Wi-Fi), Face ID, coffres partagés, accès d'urgence.",
