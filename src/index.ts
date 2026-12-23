@@ -3,6 +3,7 @@ import { handleAuth, userFromRequest } from "./auth";
 import { handleDrops, purgeExpired, touchDevice } from "./drops";
 import { handleMsgs, purgeMsgs } from "./msgs";
 import { handleSaves, purgeSaves } from "./saves";
+import { handleVault, purgeVault } from "./vault";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -69,6 +70,7 @@ export default {
     if (/^\/api\/(drops|inbox|devices)(\/|$)/.test(url.pathname)) return handleDrops(req, env, url);
     if (/^\/api\/msg(\/|$)/.test(url.pathname)) return handleMsgs(req, env, url);
     if (/^\/api\/saves(\/|$)/.test(url.pathname)) return handleSaves(req, env, url);
+    if (/^\/api\/vault(\/|$)/.test(url.pathname)) return handleVault(req, env, url);
     // Page de lecture d'un message secret « serveur »
     if (/^\/s\/[a-z0-9]{20}$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL("/s", url), req));
     // Page de téléchargement d'un lien
@@ -115,6 +117,7 @@ export default {
     await purgeExpired(env);
     await purgeMsgs(env);
     await purgeSaves(env);
+    await purgeVault(env);
   },
 } satisfies ExportedHandler<Env>;
 
