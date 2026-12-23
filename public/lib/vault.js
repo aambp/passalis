@@ -7,7 +7,7 @@
 "use strict";
 const $ = (s, r = document) => r.querySelector(s);
 const enc = new TextEncoder(), dec = new TextDecoder();
-const ITER = 600000, LOCK_MS = 120000, CLIP_MS = 30000, LS = "ps-vault", BIO = "ps-vault-bio";
+const ITER = 600000, LOCK_MS = 120000, CLIP_MS = 30000, LS = "ps-coffre-cache", BIO = "ps-vault-bio";
 const b64 = (u8) => { u8 = new Uint8Array(u8); let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -64,7 +64,7 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(j.error || "Erreur réseau");
   return j;
 }
-const loadCache = () => { try { cache = JSON.parse(localStorage.getItem(LS) || "null") || { items: {}, since: 0 }; } catch { cache = { items: {}, since: 0 }; } };
+const loadCache = () => { try { cache = JSON.parse(localStorage.getItem(LS) || "null"); } catch { cache = null; } if (!cache || typeof cache !== "object" || !cache.items) cache = { items: {}, since: 0 }; };
 const saveCache = () => { try { localStorage.setItem(LS, JSON.stringify(cache)); } catch {} };
 
 async function fetchMeta() {
