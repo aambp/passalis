@@ -140,6 +140,7 @@
         <h2 style="text-align:center;margin:4px 0 12px">Coffre verrouillé</h2>
         <input id="vCode" type="password" placeholder="Code maître" autocomplete="current-password" enterkeyhint="go">
         <button id="vUnlockBtn" class="wide" style="margin-top:10px">Déverrouiller</button>
+        <button type="button" id="vBioBtn" class="ghost wide hidden" style="margin-top:8px">👤 Face ID / empreinte</button>
       </form>
     </div>
     <div id="vOpen" class="hidden">
@@ -149,6 +150,8 @@
         <button id="vLockBtn" class="ghost" title="Verrouiller">🔒</button>
         <button id="vMenuBtn" class="ghost" title="Options">⋯</button>
       </div>
+      <div class="tabs scroll vspaces" id="vSpaces"></div>
+      <div id="vSpaceBar" class="vspacebar hidden"><span id="vSpaceInfo" class="muted small"></span><button type="button" class="text-btn" id="vSpaceManage">Gérer</button></div>
       <section class="panel"><div id="vList"></div></section>
       <div id="vEmpty" class="empty-state hidden"><div class="big">🗝️</div><b>Coffre vide</b><p class="muted small">Touche ＋ pour ajouter un identifiant, un code, un lien ou une note secrète.</p></div>
       <p class="muted small" style="text-align:center;margin-top:10px">🔐 Chiffré de bout en bout · se verrouille après 2 min d'inactivité</p>
@@ -227,7 +230,7 @@
   <div class="svbtns">
     <button class="ghost" id="svOpen">Ouvrir</button><button class="ghost" id="svSend">Envoyer à un appareil</button>
     <button class="ghost" id="svCopy">Copier</button><button class="ghost" id="svRead">Marquer lu</button>
-    <button class="ghost" id="svRefresh">Actualiser l'aperçu</button><button class="ghost danger" id="svDelete">Supprimer</button>
+    <button class="ghost" id="svVault">🔐 Au coffre</button><button class="ghost" id="svRefresh">Actualiser l'aperçu</button><button class="ghost danger" id="svDelete">Supprimer</button>
   </div>
   <div class="actions"><button class="ghost" data-close>Fermer</button><button id="svSave">Enregistrer</button></div>
 </dialog>
@@ -287,9 +290,29 @@
     <div class="vrow"><input id="viPass" type="password" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="ghost mini" id="viEye" title="Afficher">👁️</button><button type="button" class="ghost mini" id="viCopyPass" title="Copier">📋</button></div>
     <div class="vrow2"><button type="button" class="text-btn" id="viGen">🎲 Générer un mot de passe solide</button><span id="viStrength" class="muted small"></span></div></div>
   <div class="vf f-login f-link"><div class="vrow"><input id="viUrl" maxlength="2000" placeholder="Adresse (site, lien…)" inputmode="url" autocapitalize="off"><button type="button" class="ghost mini" id="viOpenUrl" title="Ouvrir">↗</button></div></div>
+  <details class="vf f-login vdet" id="viOtpWrap"><summary>⏱️ Double authentification (2FA)</summary>
+    <input id="viOtp" maxlength="500" placeholder="Clé secrète ou lien otpauth://" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="viOtpLive" class="vrow2 hidden"><b id="viOtpCode" class="votp"></b><span class="muted small" id="viOtpLeft"></span><button type="button" class="text-btn" id="viOtpCopy">Copier</button></div>
+  </details>
   <textarea id="viNote" rows="3" maxlength="20000" placeholder="Note confidentielle (facultatif)" style="margin-top:8px;min-height:70px"></textarea>
+  <div class="vfiles"><div id="viFiles"></div><button type="button" class="text-btn" id="viAttach">📎 Joindre une photo ou un document</button></div>
+  <img id="viPreview" class="svshot hidden" alt="">
+  <div id="viSpaceRow" class="vrow hidden"><label class="label" style="margin:0;flex:none">Coffre</label><select id="viSpace"></select></div>
+  <input id="viFile" type="file" accept="image/*,application/pdf" multiple hidden>
   <label class="vack" style="margin:8px 0 0"><input type="checkbox" id="viFav"> ⭐ Favori (en haut de la liste)</label>
   <div class="actions"><button class="ghost danger hidden" id="viDel">Supprimer</button><button class="ghost" data-close>Fermer</button><button id="viSave">Enregistrer</button></div>
+</dialog>
+
+<!-- Coffre partagé -->
+<dialog id="dlgVaultSpace" class="sheet">
+  <div class="grab"></div>
+  <h2 id="vsName">Coffre partagé</h2>
+  <p class="muted small" style="margin-top:0">Chiffré de bout en bout : chaque membre le déverrouille avec son propre code maître.</p>
+  <div id="vsMembers" class="trusted"></div>
+  <div id="vsAddRow" class="join" style="margin:10px 0"><input id="vsEmail" type="email" placeholder="E-mail du compte Passalis à ajouter" style="letter-spacing:0;text-align:left;font-size:1rem"><button type="button" id="vsAdd">Ajouter</button></div>
+  <p class="muted small">La personne doit avoir un compte Passalis et avoir créé son coffre une fois.</p>
+  <div class="svbtns" style="grid-template-columns:1fr 1fr"><button class="ghost" id="vsRename">Renommer</button><button class="ghost danger" id="vsDelete">Supprimer</button></div>
+  <div class="sheet-foot"><button class="ghost wide" data-close>Fermer</button></div>
 </dialog>
 
 <!-- Coffre : options -->
@@ -297,12 +320,16 @@
   <div class="grab"></div>
   <h2>Options du coffre</h2>
   <div class="svbtns" style="grid-template-columns:1fr">
+    <button class="ghost" id="vmBio">👤 Activer Face ID / empreinte sur cet appareil</button>
+    <button class="ghost" id="vmCsv">📥 Importer depuis iCloud, Chrome, Bitwarden… (CSV)</button>
     <button class="ghost" id="vmExport">💾 Télécharger une sauvegarde chiffrée</button>
     <button class="ghost" id="vmImport">📥 Restaurer une sauvegarde</button>
     <button class="ghost" id="vmChange">🔑 Changer le code maître</button>
   </div>
   <p class="muted small">La sauvegarde reste chiffrée : elle ne s'ouvre qu'avec ton code maître. Garde-la en lieu sûr (clé USB, iCloud…).</p>
   <input id="vImportFile" type="file" accept="application/json,.json" hidden>
+  <input id="vCsvFile" type="file" accept=".csv,text/csv" hidden>
+  <p class="muted small"><b>Exporter tes mots de passe :</b> iPhone → Réglages › Mots de passe › ⋯ › Exporter · Chrome → Gestionnaire de mots de passe › Paramètres › Exporter · Bitwarden → Outils › Exporter (CSV).</p>
   <div class="sheet-foot"><button class="ghost wide" data-close>Fermer</button></div>
 </dialog>
 
