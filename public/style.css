@@ -386,3 +386,18 @@ button.ghost.danger{color:var(--danger)}
 #dlgSaveTools summary{cursor:pointer}
 #dlgSaveTools code{font-size:.78rem;background:var(--card-solid);padding:1px 5px;border-radius:6px}
 #dlgSaveTools .trow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+
+/* ---------- Coffre ---------- */
+.vcard{padding:18px}
+.vack{display:flex;gap:8px;align-items:flex-start;font-size:.85rem;margin:12px 0;line-height:1.35}
+.vack input{width:auto;flex:none;margin-top:3px}
+.vrow{display:flex;gap:6px;align-items:center;margin-top:8px}
+.vrow input{flex:1;min-width:0}
+.vrow .mini{flex:none}
+.vrow2{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px}
+#viPass{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
+#dlgVaultItem .vf{display:none}
+#dlgVaultItem[data-type="login"] .f-login,#dlgVaultItem[data-type="code"] .f-code,#dlgVaultItem[data-type="link"] .f-link{display:block}
+#viType button{flex:1;padding:6px 4px;font-size:.76rem}
+.vitem{cursor:pointer}
+.vitem .vq{flex:none}

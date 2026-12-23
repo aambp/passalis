@@ -227,7 +227,7 @@ function setAuth(a, expired) {
   // Les connexions existantes gardent leurs anciens serveurs ICE : on repart de zéro
   for (const c of [...conns.values()]) if (!c.dc || c.dc.readyState !== "open") c.destroy();
   if (expired) toast("Session expirée : reconnecte-toi pour utiliser le relais");
-  updateRelayPill(); renderAccount(); window.PassalisSaves?.onAuth();
+  updateRelayPill(); renderAccount(); window.PassalisSaves?.onAuth(); window.PassalisVault?.onAuth();
   if (a) { iceServers(); joinRoom("account"); refreshDevices().then(pollInbox); }
   else { leaveRoom("account"); ls.set("vault", null); myDevices = []; ls.set("myDevices", []); renderMine(); }
 }
@@ -1713,7 +1713,7 @@ async function applySettings() {
 }
 
 /* ================= Onglets ================= */
-const TABS = ["send", "recv", "saved", "secret", "devices"];
+const TABS = ["send", "recv", "saved", "vault", "secret", "devices"];
 let curTab = ls.get("tab", "send");
 function setTab(t, anim) {
   if (!TABS.includes(t)) t = "send";
@@ -1851,7 +1851,7 @@ setInterval(() => $$("#received .item").forEach((el) => { const e = received.fin
 
 window.__passalis = { me, allPeers, sendFiles, sendText, conns, received,
   getAuth: () => auth, authHeaders, toast, esc, copy, haptic, fmtAgo, setPending, setTab, openAccount, linkify, setAuthExpired: () => setAuth(null, true) };
-window.PassalisSaves?.init();
+window.PassalisSaves?.init(); window.PassalisVault?.init();
 { const qs = new URLSearchParams(location.search); const sd = qs.get("send");
   if (sd) { history.replaceState(null, "", "/"); setTab("send"); setPending({ text: sd.slice(0, 100000) }); } }
 $("#dlgSettings").addEventListener("close", () => { const n = $("#setName").value.trim(); if (n && n !== me.name) applySettings(); });

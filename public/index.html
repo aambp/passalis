@@ -116,6 +116,45 @@
     </div>
   </div>
 
+  <!-- Onglet Coffre -->
+  <div class="pane hidden" data-pane="vault">
+    <div id="vLogin" class="empty-state">
+      <div class="big">🔐</div><b>Ton coffre-fort</b>
+      <p class="muted small">Mots de passe, codes, liens et notes confidentielles, chiffrés sur ton appareil et synchronisés sur tous tes appareils.</p>
+      <button id="vLoginBtn">Se connecter</button>
+    </div>
+    <div id="vSetup" class="hidden">
+      <section class="panel vcard">
+        <div class="big" style="font-size:2.6rem;text-align:center">🔐</div>
+        <h2 style="text-align:center;margin:4px 0 6px">Crée ton coffre</h2>
+        <p class="muted small" style="text-align:center;margin:0 0 12px">Choisis un <b>code maître</b>, différent de ton mot de passe Passalis. Tout est chiffré avec, sur ton appareil : personne d'autre ne peut lire ton coffre, pas même le serveur.</p>
+        <input id="vNewCode" type="password" placeholder="Code maître (6 caractères min.)" autocomplete="new-password">
+        <input id="vNewCode2" type="password" placeholder="Confirme le code" autocomplete="new-password" style="margin-top:8px">
+        <label class="vack"><input type="checkbox" id="vAck"> J'ai compris : <b>si j'oublie ce code, le coffre est perdu</b> (aucune récupération possible).</label>
+        <button id="vSetupBtn" class="wide">Créer mon coffre</button>
+      </section>
+    </div>
+    <div id="vLocked" class="hidden">
+      <form id="vUnlockForm" class="panel vcard" autocomplete="off">
+        <div class="big" style="font-size:2.6rem;text-align:center">🔒</div>
+        <h2 style="text-align:center;margin:4px 0 12px">Coffre verrouillé</h2>
+        <input id="vCode" type="password" placeholder="Code maître" autocomplete="current-password" enterkeyhint="go">
+        <button id="vUnlockBtn" class="wide" style="margin-top:10px">Déverrouiller</button>
+      </form>
+    </div>
+    <div id="vOpen" class="hidden">
+      <div class="savedbar">
+        <input id="vSearch" type="search" placeholder="Rechercher dans le coffre…" autocomplete="off">
+        <button id="vAdd" title="Ajouter">＋</button>
+        <button id="vLockBtn" class="ghost" title="Verrouiller">🔒</button>
+        <button id="vMenuBtn" class="ghost" title="Options">⋯</button>
+      </div>
+      <section class="panel"><div id="vList"></div></section>
+      <div id="vEmpty" class="empty-state hidden"><div class="big">🗝️</div><b>Coffre vide</b><p class="muted small">Touche ＋ pour ajouter un identifiant, un code, un lien ou une note secrète.</p></div>
+      <p class="muted small" style="text-align:center;margin-top:10px">🔐 Chiffré de bout en bout · se verrouille après 2 min d'inactivité</p>
+    </div>
+  </div>
+
   <!-- Onglet Secrets -->
   <div class="pane hidden" data-pane="secret">
     <div class="hero-secret">
@@ -167,6 +206,7 @@
   <button data-tab="send" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg><span>Envoyer</span></button>
   <button data-tab="recv"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 13 7 5h10l2 8v6H5z"/></svg><span>Reçus</span><b class="tb-badge hidden" id="tbRecv"></b></button>
   <button data-tab="saved"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Enregistrés</span></button>
+  <button data-tab="vault"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M15.5 12H17M7 20v1.5M17 20v1.5"/></svg><span>Coffre</span></button>
   <button data-tab="secret"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.5"/></svg><span>Secrets</span><b class="tb-badge hidden" id="tbSecret"></b></button>
   <button data-tab="devices"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="10" rx="1.5"/><path d="M5 19h7"/><rect x="16" y="8" width="6" height="12" rx="1.5"/></svg><span>Appareils</span><b class="tb-badge dot hidden" id="tbDev"></b></button>
 </nav>
@@ -232,6 +272,37 @@
   <div class="join" style="margin:0 0 8px"><input id="keyLabel" placeholder="Nom (ex. iPhone d'Abdenour)" maxlength="60" style="letter-spacing:0;text-align:left;font-size:1rem"><button type="button" id="btnKeyNew">Créer</button></div>
   <div id="keyOut" class="banner hidden"><div class="info"><b>Copie-la maintenant</b>, elle ne sera plus affichée :<br><code id="keyVal" style="word-break:break-all"></code></div><button type="button" class="text-btn" id="keyCopy">Copier</button></div>
   <div id="keysList" class="trusted"></div>
+  <div class="sheet-foot"><button class="ghost wide" data-close>Fermer</button></div>
+</dialog>
+
+
+<!-- Coffre : fiche -->
+<dialog id="dlgVaultItem" class="sheet" data-type="login">
+  <div class="grab"></div>
+  <h2 id="viHead">Nouvel élément</h2>
+  <div class="seg" id="viType" style="margin-bottom:10px"><button data-t="login" class="on">🔑 Identifiant</button><button data-t="code">🔢 Code</button><button data-t="link">🔗 Lien</button><button data-t="note">📝 Note</button></div>
+  <input id="viTitle" maxlength="200" placeholder="Nom (ex. Banque, Wi-Fi maison, Digicode)">
+  <div class="vf f-login"><div class="vrow"><input id="viUser" maxlength="300" placeholder="Identifiant / e-mail" autocomplete="off" autocapitalize="off"><button type="button" class="ghost mini" id="viCopyUser" title="Copier">📋</button></div></div>
+  <div class="vf f-login f-code"><label class="label" id="viPassLbl">Mot de passe</label>
+    <div class="vrow"><input id="viPass" type="password" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="ghost mini" id="viEye" title="Afficher">👁️</button><button type="button" class="ghost mini" id="viCopyPass" title="Copier">📋</button></div>
+    <div class="vrow2"><button type="button" class="text-btn" id="viGen">🎲 Générer un mot de passe solide</button><span id="viStrength" class="muted small"></span></div></div>
+  <div class="vf f-login f-link"><div class="vrow"><input id="viUrl" maxlength="2000" placeholder="Adresse (site, lien…)" inputmode="url" autocapitalize="off"><button type="button" class="ghost mini" id="viOpenUrl" title="Ouvrir">↗</button></div></div>
+  <textarea id="viNote" rows="3" maxlength="20000" placeholder="Note confidentielle (facultatif)" style="margin-top:8px;min-height:70px"></textarea>
+  <label class="vack" style="margin:8px 0 0"><input type="checkbox" id="viFav"> ⭐ Favori (en haut de la liste)</label>
+  <div class="actions"><button class="ghost danger hidden" id="viDel">Supprimer</button><button class="ghost" data-close>Fermer</button><button id="viSave">Enregistrer</button></div>
+</dialog>
+
+<!-- Coffre : options -->
+<dialog id="dlgVaultMenu" class="sheet">
+  <div class="grab"></div>
+  <h2>Options du coffre</h2>
+  <div class="svbtns" style="grid-template-columns:1fr">
+    <button class="ghost" id="vmExport">💾 Télécharger une sauvegarde chiffrée</button>
+    <button class="ghost" id="vmImport">📥 Restaurer une sauvegarde</button>
+    <button class="ghost" id="vmChange">🔑 Changer le code maître</button>
+  </div>
+  <p class="muted small">La sauvegarde reste chiffrée : elle ne s'ouvre qu'avec ton code maître. Garde-la en lieu sûr (clé USB, iCloud…).</p>
+  <input id="vImportFile" type="file" accept="application/json,.json" hidden>
   <div class="sheet-foot"><button class="ghost wide" data-close>Fermer</button></div>
 </dialog>
 
@@ -505,5 +576,6 @@
 <script src="/vendor/qrcode.js"></script>
 <script src="/app.js"></script>
 <script src="/lib/saves.js"></script>
+<script src="/lib/vault.js"></script>
 </body>
 </html>
