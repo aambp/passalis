@@ -150,6 +150,7 @@
         <button id="vLockBtn" class="ghost" title="Verrouiller">🔒</button>
         <button id="vMenuBtn" class="ghost" title="Options">⋯</button>
       </div>
+      <button type="button" id="vEmBanner" class="banner hidden vemb"><b></b><span class="muted small">Touche pour refuser si ce n'est pas normal</span></button>
       <div class="tabs scroll vspaces" id="vSpaces"></div>
       <div id="vSpaceBar" class="vspacebar hidden"><span id="vSpaceInfo" class="muted small"></span><button type="button" class="text-btn" id="vSpaceManage">Gérer</button></div>
       <section class="panel"><div id="vList"></div></section>
@@ -283,13 +284,16 @@
 <dialog id="dlgVaultItem" class="sheet" data-type="login">
   <div class="grab"></div>
   <h2 id="viHead">Nouvel élément</h2>
-  <div class="seg" id="viType" style="margin-bottom:10px"><button data-t="login" class="on">🔑 Identifiant</button><button data-t="code">🔢 Code</button><button data-t="link">🔗 Lien</button><button data-t="note">📝 Note</button></div>
+  <div class="seg" id="viType" style="margin-bottom:10px"><button data-t="login" class="on">🔑 Identifiant</button><button data-t="code">🔢 Code</button><button data-t="link">🔗 Lien</button><button data-t="note">📝 Note</button><button data-t="card">💳 Carte</button><button data-t="id">🪪 Document</button><button data-t="wifi">📶 Wi-Fi</button></div>
   <input id="viTitle" maxlength="200" placeholder="Nom (ex. Banque, Wi-Fi maison, Digicode)">
+  <div id="viExtra"></div>
   <div class="vf f-login"><div class="vrow"><input id="viUser" maxlength="300" placeholder="Identifiant / e-mail" autocomplete="off" autocapitalize="off"><button type="button" class="ghost mini" id="viCopyUser" title="Copier">📋</button></div></div>
-  <div class="vf f-login f-code"><label class="label" id="viPassLbl">Mot de passe</label>
+  <div class="vf f-login f-code f-wifi"><label class="label" id="viPassLbl">Mot de passe</label>
     <div class="vrow"><input id="viPass" type="password" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="ghost mini" id="viEye" title="Afficher">👁️</button><button type="button" class="ghost mini" id="viCopyPass" title="Copier">📋</button></div>
     <div class="vrow2"><button type="button" class="text-btn" id="viGen">🎲 Générer un mot de passe solide</button><span id="viStrength" class="muted small"></span></div></div>
   <div class="vf f-login f-link"><div class="vrow"><input id="viUrl" maxlength="2000" placeholder="Adresse (site, lien…)" inputmode="url" autocapitalize="off"><button type="button" class="ghost mini" id="viOpenUrl" title="Ouvrir">↗</button></div></div>
+  <details class="vf f-login vdet hidden" id="viHist"><summary>🕘 Anciens mots de passe (<span id="viHistN">0</span>)</summary><div id="viHistList"></div></details>
+  <div class="vf f-wifi"><button type="button" class="text-btn" id="viWifiQr" style="margin-top:8px">📶 QR code pour connecter un invité</button><div id="viQr" class="vqr hidden"></div></div>
   <details class="vf f-login vdet" id="viOtpWrap"><summary>⏱️ Double authentification (2FA)</summary>
     <input id="viOtp" maxlength="500" placeholder="Clé secrète ou lien otpauth://" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div id="viOtpLive" class="vrow2 hidden"><b id="viOtpCode" class="votp"></b><span class="muted small" id="viOtpLeft"></span><button type="button" class="text-btn" id="viOtpCopy">Copier</button></div>
@@ -300,7 +304,22 @@
   <div id="viSpaceRow" class="vrow hidden"><label class="label" style="margin:0;flex:none">Coffre</label><select id="viSpace"></select></div>
   <input id="viFile" type="file" accept="image/*,application/pdf" multiple hidden>
   <label class="vack" style="margin:8px 0 0"><input type="checkbox" id="viFav"> ⭐ Favori (en haut de la liste)</label>
+  <button type="button" class="text-btn hidden" id="viShare" style="margin-top:10px">🔗 Partager une fois (lien qui s'efface après lecture)</button>
   <div class="actions"><button class="ghost danger hidden" id="viDel">Supprimer</button><button class="ghost" data-close>Fermer</button><button id="viSave">Enregistrer</button></div>
+</dialog>
+
+<!-- Coffre : accès d'urgence -->
+<dialog id="dlgVaultEmergency" class="sheet">
+  <div class="grab"></div>
+  <h2>🆘 Accès d'urgence</h2>
+  <p class="muted small" style="margin-top:0">Une personne de confiance peut demander l'accès à ton coffre perso. Si tu ne refuses pas dans le délai choisi, elle peut le lire. Tout reste chiffré de bout en bout.</p>
+  <h3 class="vh3">Mes contacts d'urgence</h3>
+  <div id="veGranted" class="trusted"></div>
+  <div class="join" style="margin:8px 0"><input id="veEmail" type="email" placeholder="E-mail de son compte Passalis" style="letter-spacing:0;text-align:left;font-size:1rem"><select id="veDelay" style="flex:none;width:auto"><option value="2">2 j</option><option value="7" selected>7 j</option><option value="14">14 j</option><option value="30">30 j</option></select><button type="button" id="veAdd">Ajouter</button></div>
+  <h3 class="vh3">Coffres qui me sont confiés</h3>
+  <div id="veReceived" class="trusted"></div>
+  <div id="veView"></div>
+  <div class="sheet-foot"><button class="ghost wide" data-close>Fermer</button></div>
 </dialog>
 
 <!-- Coffre partagé -->
@@ -321,6 +340,8 @@
   <h2>Options du coffre</h2>
   <div class="svbtns" style="grid-template-columns:1fr">
     <button class="ghost" id="vmBio">👤 Activer Face ID / empreinte sur cet appareil</button>
+    <button class="ghost" id="vmPwned">🛡️ Vérifier si mes mots de passe ont fuité</button>
+    <button class="ghost" id="vmEmergency">🆘 Accès d'urgence</button>
     <button class="ghost" id="vmCsv">📥 Importer depuis iCloud, Chrome, Bitwarden… (CSV)</button>
     <button class="ghost" id="vmExport">💾 Télécharger une sauvegarde chiffrée</button>
     <button class="ghost" id="vmImport">📥 Restaurer une sauvegarde</button>

@@ -25,6 +25,10 @@ function ensureSchema(db: D1Database) {
       db.prepare(`CREATE INDEX IF NOT EXISTS vault_members_user ON vault_members(user)`),
       db.prepare(`CREATE TABLE IF NOT EXISTS vault_files (id TEXT PRIMARY KEY, user TEXT NOT NULL, space TEXT, data BLOB NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL)`),
       db.prepare(`CREATE INDEX IF NOT EXISTS vault_files_user ON vault_files(user)`),
+      db.prepare(`CREATE TABLE IF NOT EXISTS vault_emergency (owner TEXT NOT NULL, contact TEXT NOT NULL, wrapped TEXT NOT NULL, delay_days INTEGER NOT NULL,
+        requested INTEGER, created INTEGER NOT NULL, PRIMARY KEY (owner, contact))`),
+      db.prepare(`CREATE INDEX IF NOT EXISTS vault_emergency_contact ON vault_emergency(contact)`),
+      db.prepare(`CREATE TABLE IF NOT EXISTS vault_shares (id TEXT PRIMARY KEY, user TEXT NOT NULL, blob TEXT NOT NULL, expires INTEGER NOT NULL, created INTEGER NOT NULL)`),
     ]);
     // Colonnes ajoutées après la première version (ignorées si déjà présentes)
     for (const sql of ["ALTER TABLE vault_meta ADD COLUMN pub TEXT", "ALTER TABLE vault_meta ADD COLUMN priv TEXT",
@@ -48,10 +52,16 @@ async function canUse(db: D1Database, user: string, space: string | null) {
 
 export async function handleVault(req: Request, env: AuthEnv, url: URL): Promise<Response> {
   await ensureSchema(env.DB);
-  const user = await userFromRequest(req, env);
-  if (!user) return json({ error: "Non connecté" }, 401);
   const p = url.pathname.split("/").filter(Boolean); // api, vault, …
   const m = req.method, now = Date.now(), db = env.DB;
+  /* Lien de partage à usage unique : lecture publique, supprimé dès la 1re lecture (la clé reste dans l'ancre #, jamais envoyée) */
+  if (p[2] === "share" && m === "GET" && ID_RE.test(p[3] || "")) {
+    const r = await db.prepare("DELETE FROM vault_shares WHERE id = ? RETURNING blob, expires").bind(p[3]).first<{ blob: string; expires: number }>();
+    if (!r || r.expires < now) return json({ error: "Lien expiré ou déjà ouvert" }, 410);
+    return json({ blob: r.blob });
+  }
+  const user = await userFromRequest(req, env);
+  if (!user) return json({ error: "Non connecté" }, 401);
 
   /* ---------- Paramètres du coffre perso ---------- */
   if (p[2] === "meta") {
@@ -66,7 +76,8 @@ export async function handleVault(req: Request, env: AuthEnv, url: URL): Promise
       const stmts = [ex && !b.reset && !pub
         ? db.prepare("UPDATE vault_meta SET salt = ?, iter = ?, wrapped = ?, updated = ? WHERE user = ?").bind(b.salt, b.iter, b.wrapped, now, user.id)
         : db.prepare("INSERT OR REPLACE INTO vault_meta (user, salt, iter, wrapped, pub, priv, version, updated) VALUES (?, ?, ?, ?, ?, ?, 1, ?)").bind(user.id, b.salt, b.iter, b.wrapped, pub, priv, now)];
-      if (b.reset) { // restauration : on vide le coffre perso
+      if (b.reset) { // restauration : on vide le coffre perso (et les accès d'urgence, liés à l'ancienne clé)
+        stmts.push(db.prepare("DELETE FROM vault_emergency WHERE owner = ?").bind(user.id));
         stmts.push(db.prepare("INSERT OR REPLACE INTO vault_deleted (id, user, at, space) SELECT id, user, ?, NULL FROM vault_items WHERE user = ? AND space IS NULL").bind(now, user.id));
         stmts.push(db.prepare("DELETE FROM vault_items WHERE user = ? AND space IS NULL").bind(user.id));
       }
@@ -88,6 +99,59 @@ export async function handleVault(req: Request, env: AuthEnv, url: URL): Promise
     if (!r) return json({ error: "Aucun compte Passalis avec un coffre pour cet e-mail" }, 404);
     if (!r.pub) return json({ error: "Cette personne doit d'abord ouvrir son coffre une fois" }, 409);
     return json({ user: r.id, name: r.name, email: r.email, pub: r.pub });
+  }
+
+  /* ---------- Lien de partage à usage unique (création) ---------- */
+  if (p[2] === "share" && m === "POST" && !p[3]) {
+    const b: any = await req.json().catch(() => ({}));
+    if (!okB64(b.blob, 40_000)) return json({ error: "Contenu invalide" }, 400);
+    const hours = Math.min(168, Math.max(1, Number(b.hours) || 24));
+    const n = await db.prepare("SELECT COUNT(*) AS n FROM vault_shares WHERE user = ? AND expires > ?").bind(user.id, now).first<{ n: number }>();
+    if ((n?.n ?? 0) >= 50) return json({ error: "Trop de liens actifs" }, 429);
+    const id = rid();
+    await db.prepare("INSERT INTO vault_shares (id, user, blob, expires, created) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, b.blob, now + hours * 3600e3, now).run();
+    return json({ id, expires: now + hours * 3600e3 });
+  }
+
+  /* ---------- Accès d'urgence ---------- */
+  if (p[2] === "emergency") {
+    if (m === "GET" && !p[3]) {
+      const granted = (await db.prepare(`SELECT e.contact AS id, u.email, u.name, e.delay_days AS delay, e.requested, e.created FROM vault_emergency e JOIN users u ON u.id = e.contact WHERE e.owner = ?`).bind(user.id).all<any>()).results;
+      const received = (await db.prepare(`SELECT e.owner AS id, u.email, u.name, e.delay_days AS delay, e.requested, e.created FROM vault_emergency e JOIN users u ON u.id = e.owner WHERE e.contact = ?`).bind(user.id).all<any>()).results
+        .map((r) => ({ ...r, available: !!r.requested && now >= r.requested + r.delay * 864e5 }));
+      return json({ granted, received, now });
+    }
+    if (m === "POST" && !p[3]) { // le propriétaire désigne un contact (DEK chiffrée avec la clé publique du contact)
+      const b: any = await req.json().catch(() => ({}));
+      const delay = Math.min(90, Math.max(1, Math.round(Number(b.delay) || 7)));
+      if (typeof b.contact !== "string" || b.contact === user.id || !okB64(b.wrapped, 1200)) return json({ error: "Paramètres invalides" }, 400);
+      const n = await db.prepare("SELECT COUNT(*) AS n FROM vault_emergency WHERE owner = ?").bind(user.id).first<{ n: number }>();
+      if ((n?.n ?? 0) >= 5) return json({ error: "5 contacts d'urgence maximum" }, 429);
+      await db.prepare("INSERT OR REPLACE INTO vault_emergency (owner, contact, wrapped, delay_days, requested, created) VALUES (?, ?, ?, ?, NULL, ?)").bind(user.id, b.contact, b.wrapped, delay, now).run();
+      return json({ ok: true });
+    }
+    const other = p[3] || "";
+    if (m === "DELETE" && !p[4]) { // révoquer (propriétaire) ou renoncer (contact)
+      await db.prepare("DELETE FROM vault_emergency WHERE (owner = ? AND contact = ?) OR (owner = ? AND contact = ?)").bind(user.id, other, other, user.id).run();
+      return json({ ok: true });
+    }
+    if (m === "POST" && p[4] === "deny") {
+      await db.prepare("UPDATE vault_emergency SET requested = NULL WHERE owner = ? AND contact = ?").bind(user.id, other).run();
+      return json({ ok: true });
+    }
+    if (m === "POST" && p[4] === "request") {
+      const r = await db.prepare("UPDATE vault_emergency SET requested = COALESCE(requested, ?) WHERE owner = ? AND contact = ?").bind(now, other, user.id).run();
+      if (!r.meta.changes) return json({ error: "Introuvable" }, 404);
+      return json({ ok: true });
+    }
+    if (m === "GET" && p[4] === "open") {
+      const e = await db.prepare("SELECT wrapped, delay_days, requested FROM vault_emergency WHERE owner = ? AND contact = ?").bind(other, user.id).first<any>();
+      if (!e) return json({ error: "Introuvable" }, 404);
+      if (!e.requested || now < e.requested + e.delay_days * 864e5) return json({ error: "Accès pas encore disponible" }, 403);
+      const { results } = await db.prepare("SELECT id, blob FROM vault_items WHERE user = ? AND space IS NULL").bind(other).all();
+      return json({ wrapped: e.wrapped, items: results });
+    }
+    return json({ error: "Introuvable" }, 404);
   }
 
   /* ---------- Coffres partagés ---------- */
@@ -227,4 +291,5 @@ export async function handleVault(req: Request, env: AuthEnv, url: URL): Promise
 export async function purgeVault(env: AuthEnv) {
   await ensureSchema(env.DB);
   await env.DB.prepare("DELETE FROM vault_deleted WHERE at < ?").bind(Date.now() - 90 * 864e5).run();
+  await env.DB.prepare("DELETE FROM vault_shares WHERE expires < ?").bind(Date.now()).run();
 }

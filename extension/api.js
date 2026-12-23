@@ -11,10 +11,11 @@ export async function login(email, password) {
   const k = await fetch(BASE + "/api/saves/keys", { method: "POST", headers: { Authorization: "Bearer " + j.token, "Content-Type": "application/json" }, body: JSON.stringify({ label: "Extension " + browser }) });
   const kj = await k.json().catch(() => ({}));
   if (!k.ok || !kj.key) throw new Error(kj.error || "Impossible de créer la clé");
-  await chrome.storage.local.set({ key: kj.key, keyId: kj.id, email: j.user.email });
+  // La session sert au coffre (l'appli exige une vraie session) ; la clé psk_ sert aux enregistrements
+  await chrome.storage.local.set({ key: kj.key, keyId: kj.id, email: j.user.email, session: j.token });
   return j.user;
 }
-export async function logout() { await chrome.storage.local.remove(["key", "keyId", "email"]); }
+export async function logout() { await chrome.storage.local.remove(["key", "keyId", "email", "session"]); await chrome.storage.session.remove(["vdek", "vexp"]).catch(() => {}); }
 
 async function call(path, opts = {}) {
   const key = await getKey();
