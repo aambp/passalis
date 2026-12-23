@@ -13,8 +13,13 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "2.9.0";
+const APP_VERSION = "3.0.0";
 const NEWS = [
+  { v: "3.0.0", date: "23/12/2026", items: [
+    "Nouvel onglet Coffre : coffre-fort chiffré de bout en bout (identifiants, codes, cartes, documents, Wi-Fi), Face ID, coffres partagés, accès d'urgence.",
+    "Onglet Enregistrés : liens et publications synchronisés, extension navigateur, Raccourci iOS.",
+    "Sur ordinateur et appli installée, la page se met à jour toute seule quand une nouvelle version sort.",
+  ] },
   { v: "2.9.0", date: "16/12/2026", items: [
     "Mise à jour intégrée : l'appli vérifie seule les nouvelles versions et s'installe d'un geste (« Mettre à jour »).",
     "Réglages › Rechercher une mise à jour.",
@@ -1784,7 +1789,12 @@ async function checkUpdates(manual = false) {
     if (!found) {
       const js = await (await fetch("/app.js?t=" + Date.now(), { cache: "no-store" })).text();
       const v = (js.match(/APP_VERSION = "([^"]+)"/) || [])[1];
-      if (v && v !== APP_VERSION) { found = true; showUpdBanner("web", v, `actuelle : ${APP_VERSION}`); }
+      if (v && v !== APP_VERSION) {
+        found = true;
+        // Rien en cours : on recharge tout seul sur la nouvelle version
+        if (!manual && activeTransfers === 0 && !document.querySelector("dialog[open]") && !document.activeElement?.matches?.("input,textarea")) { location.reload(); return true; }
+        showUpdBanner("web", v, `actuelle : ${APP_VERSION}`);
+      }
     }
   } catch {}
   if (manual && !found) toast("Tu as déjà la dernière version ✓");
