@@ -226,6 +226,14 @@ function wire() {
     try { const j = await api("/" + cur.id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: true }) }); upsert(j.save); persist(); render(); openDetail(j.save); P.toast("Aperçu actualisé"); }
     catch (e) { P.toast(e.message); }
   };
+  $("#svVault").onclick = async () => {
+    if (!cur || !window.PassalisVault) return;
+    const s = { ...cur, title: $("#svTitle").value || cur.title, note: $("#svNote").value || cur.note };
+    try {
+      if (!(await window.PassalisVault.fromSave(s))) { $("#dlgSaved").close(); return; }
+      await api("/" + cur.id, { method: "DELETE" }); list = list.filter((x) => x.id !== cur.id); persist(); render(); $("#dlgSaved").close();
+    } catch (e) { P.toast(e.message); }
+  };
   $("#svDelete").onclick = async () => {
     if (!cur || !confirm("Supprimer cet enregistrement de tous tes appareils ?")) return;
     try { await api("/" + cur.id, { method: "DELETE" }); list = list.filter((x) => x.id !== cur.id); persist(); render(); $("#dlgSaved").close(); P.toast("Supprimé"); }
