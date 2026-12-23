@@ -416,3 +416,13 @@ button.ghost.danger{color:var(--danger)}
 .vfile .text-btn:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #viSpaceRow{margin-top:10px}
 #viSpace{flex:1}
+
+#viType{flex-wrap:wrap}
+#viType button{flex:1 1 22%}
+#dlgVaultItem[data-type="wifi"] .f-wifi{display:block}
+#dlgVaultItem[data-type="login"] #viHist:not(.hidden){display:block}
+#viExtra .vrow input{font-family:inherit}
+.vqr{text-align:center;margin-top:8px}.vqr img{background:#fff;border-radius:12px;max-width:220px;width:100%;height:auto}
+.vold{font-family:ui-monospace,Menlo,monospace;flex:1}
+.vemb{width:100%;text-align:left;flex-direction:column;align-items:flex-start;gap:2px;margin:6px 0;cursor:pointer;border-color:var(--danger)}
+.vh3{margin:14px 0 6px;font-size:.95rem}

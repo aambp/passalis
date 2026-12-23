@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partage sécurisé — Passalis</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body{justify-content:center;align-items:center;padding:20px}
+  .card{width:100%;max-width:440px;background:var(--card-solid);border:1px solid var(--line);border-radius:24px;padding:18px 20px;box-shadow:var(--shadow)}
+  .brand{margin-bottom:10px}
+  .row{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+  .row .k{font-size:.78rem;color:var(--muted);min-width:96px}
+  .row .v{flex:1;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
+  .center{text-align:center}
+</style>
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="card">
+  <div class="brand"><img src="/logo.svg" alt=""><span>Passalis 🔐</span></div>
+  <div id="intro" class="center">
+    <p>Quelqu'un t'a partagé une information confidentielle.</p>
+    <p class="muted small">Ce lien ne s'ouvre <b>qu'une seule fois</b> : note ou copie ce qu'il contient avant de fermer la page.</p>
+    <button id="go" class="wide">Afficher</button>
+  </div>
+  <div id="out" class="hidden"></div>
+  <p id="err" class="center hidden" style="color:var(--danger)"></p>
+</div>
+<script src="/v.js"></script>
+</body>
+</html>
