@@ -438,3 +438,23 @@ button.ghost.danger{color:var(--danger)}
 .gsec p{margin:6px 0 0}
 .gsec ul{margin:6px 0 2px;padding-left:18px}
 .gsec li{margin:4px 0;font-size:.88rem;line-height:1.4}
+
+/* ---------- Code & presse-papiers ---------- */
+.panel.nopad{padding:0;overflow:hidden}
+.codepush{display:flex;align-items:center;gap:8px;margin:2px 4px 6px;flex-wrap:wrap}
+.codepush .chip{cursor:pointer}
+.chip.on{background:var(--glow);color:var(--teal);border-color:var(--teal)}
+#codeWrap.on{color:var(--teal)}
+.citem{border-top:1px solid var(--line);padding:8px 10px}
+.citem:first-child{border-top:0}
+.citem.pin{background:var(--glow)}
+.chead{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px}
+.cmeta{font-size:.76rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cacts{display:flex;gap:2px;flex:none}
+.cacts .mini{padding:.25em .45em;font-size:.95rem}
+.ccode{margin:0;background:var(--bg2);border-radius:10px;padding:8px 10px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82rem;line-height:1.45;max-height:260px}
+.ccode.wrap{white-space:pre-wrap;word-break:break-word;overflow-x:hidden}
+.ccode code{font:inherit}
+.cmore{display:block;margin-top:6px}
+.t-kw{color:#c678dd;font-weight:600}.t-str{color:#98c379}.t-num{color:#d19a66}.t-com{color:var(--muted);font-style:italic}
+@media (prefers-color-scheme:light){.t-kw{color:#a626a4}.t-str{color:#50a14f}.t-num{color:#b76b01}}
