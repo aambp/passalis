@@ -88,6 +88,7 @@ function claimInstance() { dormant = false; document.documentElement.classList.r
 if (instCh) instCh.onmessage = (e) => {
   if (e.data?.type !== "claim" || e.data.id === me.id || dormant) return;
   dormant = true; document.documentElement.classList.add("dormant");
+  window.PassalisVault?.lock(); // coffre ouvert dans une fenêtre oubliée : on le referme
   for (const room of [...rooms.keys()]) { const r = rooms.get(room); clearTimeout(r.timer); clearInterval(r.ping); const ws = r.ws; r.ws = null; r.peers.clear(); try { ws?.close(); } catch {} }
   renderPeers(); updateStatus();
   let ov = document.getElementById("dormantOv");
