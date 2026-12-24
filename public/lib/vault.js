@@ -83,12 +83,14 @@ async function loadSpaces() {
   if (view !== "all" && view !== "perso" && view !== "weak" && !spaces.some((s) => s.id === view)) view = "all";
 }
 async function pull() {
+  await flushQueue();
   try {
     const j = await api(`/items?since=${cache.since || 0}`);
     for (const it of j.items) cache.items[it.id] = { blob: it.blob, space: it.space || null, updated: it.updated };
     for (const id of j.deleted || []) delete cache.items[id];
     const ok = new Set(j.spaces || []); // retiré d'un coffre partagé : on oublie ses éléments
     for (const [id, c] of Object.entries(cache.items)) if (c.space && !ok.has(c.space)) delete cache.items[id];
+    for (const q of cache.queue || []) if (q.op === "del") delete cache.items[q.id]; else cache.items[q.id] = { blob: q.blob, space: q.space, updated: Date.now() }; // modifs locales prioritaires
     cache.since = j.now - 5000; saveCache();
   } catch (e) { console.warn("Coffre hors ligne", e); }
   if (dek) await decryptAll();
@@ -107,16 +109,43 @@ async function putItem(it) {
   const id = it.id || rid(), space = it.space || null;
   const { id: _i, updated: _u, broken: _b, space: _s, _new: _n, ...data } = it;
   const blob = await seal(keyFor(space), enc.encode(JSON.stringify(data)), aadItem(id));
-  const j = await api("/items/" + id, { method: "PUT", body: JSON.stringify({ blob, space, files: (data.files || []).map((f) => f.fid) }) });
-  cache.items[id] = { blob, space, updated: j.updated }; saveCache();
-  items.set(id, { ...data, id, space, updated: j.updated }); render();
+  const body = { blob, space, files: (data.files || []).map((f) => f.fid) };
+  let updated;
+  try { updated = (await api("/items/" + id, { method: "PUT", body: JSON.stringify(body) })).updated; }
+  catch (e) { if (!offlineErr(e)) throw e; queueOp({ op: "put", id, ...body }); updated = Date.now(); }
+  cache.items[id] = { blob, space, updated }; saveCache();
+  items.set(id, { ...data, id, space, updated }); render();
   return id;
 }
 async function delItem(x) {
   for (const f of x.files || []) await api("/files/" + f.fid, { method: "DELETE" }).catch(() => {});
-  await api("/items/" + x.id, { method: "DELETE" });
+  try { await api("/items/" + x.id, { method: "DELETE" }); }
+  catch (e) { if (!offlineErr(e)) throw e; queueOp({ op: "del", id: x.id }); }
   delete cache.items[x.id]; saveCache(); items.delete(x.id); render();
 }
+/* ---------- File d'attente hors ligne : les modifs faites sans réseau partent au retour du réseau ---------- */
+const offlineErr = (e) => e instanceof TypeError || !navigator.onLine;
+function queueOp(op) {
+  cache.queue = (cache.queue || []).filter((q) => q.id !== op.id); cache.queue.push(op); saveCache();
+  P.toast("Hors ligne : enregistré sur l'appareil, envoi au retour du réseau 📴");
+}
+let flushing = false;
+async function flushQueue() {
+  if (flushing || !cache.queue?.length || !navigator.onLine || !P?.getAuth()) return;
+  flushing = true; let sent = 0;
+  try {
+    while (cache.queue.length) {
+      const q = cache.queue[0];
+      try {
+        if (q.op === "put") await api("/items/" + q.id, { method: "PUT", body: JSON.stringify({ blob: q.blob, space: q.space, files: q.files }) });
+        else await api("/items/" + q.id, { method: "DELETE" });
+      } catch (e) { if (offlineErr(e)) break; console.warn("Coffre : modif abandonnée", e); }
+      cache.queue.shift(); saveCache(); sent++;
+    }
+  } finally { flushing = false; }
+  if (sent) { P.toast(`${sent} modification${sent > 1 ? "s" : ""} du coffre synchronisée${sent > 1 ? "s" : ""} ✓`); renderQueue(); }
+}
+function renderQueue() { const n = cache.queue?.length || 0; const el = $("#vQueue"); if (el) { el.classList.toggle("hidden", !n); el.textContent = `📴 ${n} modification${n > 1 ? "s" : ""} en attente de réseau`; } }
 
 /* ================= Ouverture / verrouillage ================= */
 async function afterUnlock(d) {
@@ -129,6 +158,7 @@ async function afterUnlock(d) {
   }
   if (priv) await loadSpaces();
   touch(); await decryptAll(); pull(); loadEmergency();
+  if (matchMedia("(pointer: fine)").matches) setTimeout(() => $("#vSearch")?.focus(), 50);
 }
 function lock(msg) {
   dek = null; priv = null; spaces = []; items = new Map(); cur = null; pwned = new Map();
@@ -395,6 +425,7 @@ function render() {
     (!q || [x.title, x.user, x.url, x.note, x.f?.kind, x.f?.ssid, x.f?.holder].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.title || "").localeCompare(b.title || "", "fr"));
   $("#vEmpty").classList.toggle("hidden", list.length > 0);
+  renderQueue();
   $("#vEmpty b").textContent = items.size ? "Aucun résultat" : "Coffre vide";
   $("#vList").innerHTML = list.map((x) => {
     const f = x.f || {};
@@ -738,6 +769,7 @@ function wire() {
   $("#vImportFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; $("#dlgVaultMenu").close(); if (f) importBackup(f); };
   $("#vCsvFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; $("#dlgVaultMenu").close(); if (f) importCSV(f); };
   ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => { if ($('[data-pane="vault"]:not(.hidden)')) touch(); }, { passive: true }));
+  window.addEventListener("online", () => { flushQueue().then(() => dek && pull()); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") hiddenAt = Date.now();
     else if (dek && hiddenAt && Date.now() - hiddenAt > 30000) lock("Coffre verrouillé");

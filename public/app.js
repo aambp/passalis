@@ -88,6 +88,7 @@ function claimInstance() { dormant = false; document.documentElement.classList.r
 if (instCh) instCh.onmessage = (e) => {
   if (e.data?.type !== "claim" || e.data.id === me.id || dormant) return;
   dormant = true; document.documentElement.classList.add("dormant");
+  window.PassalisVault?.lock(); // coffre ouvert dans une fenêtre oubliée : on le referme
   for (const room of [...rooms.keys()]) { const r = rooms.get(room); clearTimeout(r.timer); clearInterval(r.ping); const ws = r.ws; r.ws = null; r.peers.clear(); try { ws?.close(); } catch {} }
   renderPeers(); updateStatus();
   let ov = document.getElementById("dormantOv");
@@ -1901,7 +1902,8 @@ setInterval(() => $$("#received .item").forEach((el) => { const e = received.fin
 window.__passalis = { me, allPeers, sendFiles, sendText, conns, received,
   getAuth: () => auth, authHeaders, toast, esc, copy, haptic, fmtAgo, setPending, setTab, openAccount, linkify, setAuthExpired: () => setAuth(null, true) };
 window.PassalisSaves?.init(); window.PassalisVault?.init();
-{ const qs = new URLSearchParams(location.search); const sd = qs.get("send");
+{ const qs = new URLSearchParams(location.search); const sd = qs.get("send"), tb = qs.get("tab");
+  if (tb && TABS.includes(tb)) { history.replaceState(null, "", "/"); setTimeout(() => setTab(tb), 0); }
   if (sd) { history.replaceState(null, "", "/"); setTab("send"); setPending({ text: sd.slice(0, 100000) }); } }
 $("#dlgSettings").addEventListener("close", () => { const n = $("#setName").value.trim(); if (n && n !== me.name) applySettings(); });
 })();
