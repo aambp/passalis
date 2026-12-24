@@ -430,3 +430,11 @@ button.ghost.danger{color:var(--danger)}
 #dormantOv{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:20px}
 .dormant-card{background:var(--bg2);border-radius:20px;padding:22px;max-width:360px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.18)}
 .dormant-card p{margin:8px 0 16px}
+
+/* ---------- Guide ---------- */
+#guideBody{max-height:62vh;overflow:auto}
+.gsec{background:var(--bg2);border-radius:14px;padding:10px 12px;margin:6px 0}
+.gsec summary{cursor:pointer;font-weight:700}
+.gsec p{margin:6px 0 0}
+.gsec ul{margin:6px 0 2px;padding-left:18px}
+.gsec li{margin:4px 0;font-size:.88rem;line-height:1.4}
