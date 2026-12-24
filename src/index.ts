@@ -15,7 +15,7 @@ export interface Env {
   DROPS: R2Bucket;
 }
 
-type Peer = { id: string; uid: string; name: string; device: string; slot?: string };
+type Peer = { id: string; uid: string; name: string; device: string; slot?: string; t?: number };
 
 const ID_RE = /^[a-zA-Z0-9_-]{4,40}$/;
 const CODE_RE = /^\d{6}$/;
@@ -141,6 +141,7 @@ export class Room extends DurableObject<Env> {
       name: (url.searchParams.get("name") || "Appareil").slice(0, 40),
       device: (url.searchParams.get("device") || "other").slice(0, 20),
       slot: (url.searchParams.get("room") || "").slice(0, 50),
+      t: Date.now(),
     };
     // Même appareil reconnecté : on ferme l'ancienne socket
     for (const ws of this.ctx.getWebSockets()) {
@@ -152,14 +153,32 @@ export class Room extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(peer);
     this.broadcast();
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 60_000);
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** Socket fantôme : plus de ping depuis 3 min (onglet fermé, appareil en veille, réseau coupé). */
+  private stale(ws: WebSocket) {
+    const p = ws.deserializeAttachment() as Peer | null;
+    const last = Math.max(this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() || 0, p?.t || 0);
+    return last > 0 && Date.now() - last > 180_000;
+  }
   private live(except?: WebSocket) {
     return this.ctx
       .getWebSockets()
-      .filter((ws) => ws !== except && ws.readyState === WebSocket.OPEN)
+      .filter((ws) => {
+        if (ws === except || ws.readyState !== WebSocket.OPEN) return false;
+        if (this.stale(ws)) { try { ws.close(4001, "inactif"); } catch {} return false; }
+        return true;
+      })
       .map((ws) => ({ ws, peer: ws.deserializeAttachment() as Peer }));
+  }
+
+  async alarm() {
+    const before = this.ctx.getWebSockets().filter((w) => w.readyState === WebSocket.OPEN).length;
+    const alive = this.live();
+    if (alive.length !== before) this.broadcast();
+    if (alive.length) await this.ctx.storage.setAlarm(Date.now() + 60_000);
   }
 
   private broadcast(except?: WebSocket) {
@@ -168,7 +187,7 @@ export class Room extends DurableObject<Env> {
       const seen = new Set<string>();
       const peers = all
         .filter((x) => x.peer.id !== peer.id && !seen.has(x.peer.id) && seen.add(x.peer.id))
-        .map(({ peer: { id, uid, name, device } }) => ({ id, uid, name, device }));
+        .map(({ peer: { id, uid, name, device, t } }) => ({ id, uid, name, device, t }));
       try { ws.send(JSON.stringify({ type: "peers", peers })); } catch {}
     }
   }

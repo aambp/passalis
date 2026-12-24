@@ -13,8 +13,13 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "3.0.2";
+const APP_VERSION = "3.0.3";
 const NEWS = [
+  { v: "3.0.3", date: "24/12/2026", items: [
+    "Fini les appareils en double : un appareil n'apparaît qu'une fois, les connexions fantômes disparaissent seules.",
+    "Passalis ouvert dans deux fenêtres du même navigateur : seule la dernière reste active.",
+    "À l'envoi, tu vois quand l'autre doit accepter sur son écran ; côté réception, l'onglet clignote s'il est en arrière-plan.",
+  ] },
   { v: "3.0.0", date: "23/12/2026", items: [
     "Nouvel onglet Coffre : coffre-fort chiffré de bout en bout (identifiants, codes, cartes, documents, Wi-Fi), Face ID, coffres partagés, accès d'urgence.",
     "Onglet Enregistrés : liens et publications synchronisés, extension navigateur, Raccourci iOS.",
@@ -76,6 +81,19 @@ const me = {
   device: detectDevice(),
 };
 sessionStorage.setItem("ps-id", me.id); ls.set("uid", me.uid); ls.set("name", me.name);
+/* Une seule fenêtre active par navigateur : sinon l'autre appareil voit deux « moi » et envoie au mauvais */
+let dormant = false;
+const instCh = "BroadcastChannel" in self ? new BroadcastChannel("passalis-instance") : null;
+function claimInstance() { dormant = false; document.documentElement.classList.remove("dormant"); instCh?.postMessage({ type: "claim", id: me.id }); }
+if (instCh) instCh.onmessage = (e) => {
+  if (e.data?.type !== "claim" || e.data.id === me.id || dormant) return;
+  dormant = true; document.documentElement.classList.add("dormant");
+  for (const room of [...rooms.keys()]) { const r = rooms.get(room); clearTimeout(r.timer); clearInterval(r.ping); const ws = r.ws; r.ws = null; r.peers.clear(); try { ws?.close(); } catch {} }
+  renderPeers(); updateStatus();
+  let ov = document.getElementById("dormantOv");
+  if (!ov) { ov = document.createElement("div"); ov.id = "dormantOv"; ov.innerHTML = '<div class="dormant-card"><b>Passalis est ouvert dans une autre fenêtre</b><p class="muted small">Pour que les autres appareils t\'envoient au bon endroit, une seule fenêtre reste active.</p><button class="wide" id="dormantUse">Utiliser cette fenêtre</button></div>'; document.body.appendChild(ov); }
+  ov.querySelector("#dormantUse").onclick = () => { ov.remove(); claimInstance(); reconnectAll(); };
+};
 const settings = Object.assign({ theme: "auto", notif: false, history: true }, ls.get("settings", {}));
 let trusted = ls.get("trusted", {}); // uid -> nom
 
@@ -173,7 +191,7 @@ function leaveRoom(room) {
   renderPeers();
 }
 function connectRoom(room) {
-  const r = rooms.get(room); if (!r) return;
+  const r = rooms.get(room); if (!r || dormant) return;
   if (room === "account" && !auth) return leaveRoom(room);
   const q = new URLSearchParams({ room, id: me.id, uid: me.uid, name: me.name, device: me.device });
   if (room === "account") q.set("token", auth.token);
@@ -195,8 +213,17 @@ function connectRoom(room) {
   };
 }
 function allPeers() {
-  const m = new Map();
-  for (const r of rooms.values()) for (const p of r.peers.values()) m.set(p.id, p);
+  // Un même appareil (uid) n'apparaît qu'une fois : on garde sa connexion la plus récente
+  const m = new Map(), byUid = new Map();
+  for (const r of rooms.values()) for (const p of r.peers.values()) {
+    if (p.uid === me.uid) continue; // moi-même dans un autre onglet
+    if (p.uid) {
+      const prev = byUid.get(p.uid);
+      if (prev && prev.id !== p.id) { if ((prev.t || 0) >= (p.t || 0)) continue; m.delete(prev.id); }
+      byUid.set(p.uid, p);
+    }
+    m.set(p.id, p);
+  }
   return m;
 }
 function signal(to, data) {
@@ -210,7 +237,7 @@ function updateStatus() {
 }
 addEventListener("online", () => reconnectAll());
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reconnectAll(); });
-function reconnectAll() { for (const [room, r] of rooms) if (!r.ws || r.ws.readyState > 1) { clearTimeout(r.timer); r.retry = 0; connectRoom(room); } }
+function reconnectAll() { if (dormant) return; for (const [room, r] of rooms) if (!r.ws || r.ws.readyState > 1) { clearTimeout(r.timer); r.retry = 0; connectRoom(room); } }
 
 /* ================= WebRTC ================= */
 /* ---- Compte (relais TURN réservé aux connectés) ---- */
@@ -350,6 +377,7 @@ function onChannelMessage(conn, ch, data) {
   switch (m.t) {
     case "offer": return askIncoming(conn, ch, m, peer);
     case "answer": return outgoing.get(m.tid)?.answer(m);
+    case "asking": return outgoing.get(m.tid)?.asking?.();
     case "ack": return outgoing.get(m.tid)?.ack?.(true);
     case "text": return receiveText(m.text, peer);
     case "cancel": {
@@ -418,6 +446,13 @@ function failRx(ch) {
 }
 
 /* ---- Demandes entrantes ---- */
+let flashT = null;
+function flashTitle(msg) {
+  const base = document.title; let on = false; clearInterval(flashT);
+  flashT = setInterval(() => { document.title = (on = !on) ? msg : base; }, 1000);
+  const stop = () => { if (document.visibilityState === "visible") { clearInterval(flashT); document.title = base; document.removeEventListener("visibilitychange", stop); } };
+  document.addEventListener("visibilitychange", stop);
+}
 const askQueue = [];
 function askIncoming(conn, ch, m, peer) {
   const total = m.files.reduce((a, f) => a + f.size, 0);
@@ -425,7 +460,9 @@ function askIncoming(conn, ch, m, peer) {
   if (p && (!p.uid || p.uid === peer.uid)) return acceptIncoming(conn, ch, m, peer, total); // reprise : déjà accepté
   if (peer.uid && (trusted[peer.uid] || isMyDevice(peer.uid))) return acceptIncoming(conn, ch, m, peer, total);
   askQueue.push({ conn, ch, m, peer, total });
+  try { ch.send(JSON.stringify({ t: "asking", tid: m.tid })); } catch {}
   if (askQueue.length === 1) showAsk();
+  if (document.visibilityState !== "visible") flashTitle(`📥 ${peer.name} veut t'envoyer…`);
   notify(`${peer.name} veut t'envoyer ${m.files.length > 1 ? m.files.length + " fichiers" : "un fichier"}`, `${fmtSize(total)} · touche pour répondre`);
 }
 function acceptIncoming(conn, ch, m, peer, total) {
@@ -580,12 +617,14 @@ async function sendAttempt(peerId, files, tkey, o, ui, peer) {
     o.dc = dc; o.everConnected = true;
     const code = await securityCode(conn).catch(() => "");
     ui.state(`En attente de ${peer.name}…`); ui.code(code);
+    o.asking = () => ui.state(`${peer.name} doit accepter sur son écran…`);
+    const slow = setTimeout(() => { if (o.answer) ui.state(`Toujours pas de réponse : Passalis est-il ouvert et au premier plan sur ${peer.name} ?`); }, 20000);
     const ans = await new Promise((res) => {
       o.answer = res;
       dc.addEventListener("close", () => res({ lost: true }), { once: true });
       dc.send(JSON.stringify({ t: "offer", tid, tkey, files: files.map((f) => ({ name: f.webkitRelativePath || f.name, size: f.size, type: f.type, lastModified: f.lastModified })) }));
     });
-    o.answer = null;
+    o.answer = null; clearTimeout(slow);
     if (o.cancelled) throw finalErr("Annulé");
     if (ans.lost) throw new Error("Connexion perdue");
     if (!ans.ok) throw finalErr("Refusé");
@@ -1854,7 +1893,7 @@ if (new URLSearchParams(location.search).has("qr")) { history.replaceState(null,
 if (new URLSearchParams(location.search).has("pair")) { history.replaceState(null, "", "/"); $("#btnPair").click(); }
 loadHistory().then(loadShared).then(pollInbox);
 renderMsgs(); pollMsgs(false);
-renderGroups(); renderAccount(); setTab(curTab); updateBadges();
+renderGroups(); renderAccount(); setTab(curTab); updateBadges(); claimInstance();
 checkUpdates();
 if (ls.get("seenVersion", null) !== APP_VERSION) setTimeout(() => { if (!document.querySelector("dialog[open]")) showNews(!!ls.get("seenVersion", null)); else ls.set("seenVersion", APP_VERSION); }, 1500);
 setInterval(() => $$("#received .item").forEach((el) => { const e = received.find((x) => x.id === el.dataset.id); const a = $(".ago", el); if (e && a) a.textContent = fmtAgo(e.at); }), 60000);
