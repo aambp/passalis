@@ -13,8 +13,12 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "3.1.0";
+const APP_VERSION = "3.2.0";
 const NEWS = [
+  { v: "3.2.0", date: "24/12/2026", items: [
+    "Nouvel onglet Code & presse-papiers : copie du code sur un appareil (ex. machine virtuelle) et récupère-le sur un autre, sans passer par le mail.",
+    "Presse-papiers poussé automatiquement, extraits gardés avec coloration et bouton Copier.",
+  ] },
   { v: "3.1.0", date: "24/12/2026", items: [
     "📖 Guide des fonctionnalités dans Réglages, avec recherche.",
     "Coffre : accès d'urgence, lien à usage unique, cartes / documents / Wi-Fi avec QR code, historique des mots de passe, vérification des fuites.",
@@ -211,6 +215,7 @@ function connectRoom(room) {
     if (m.type === "peers") { r.peers = new Map(m.peers.map((p) => [p.id, p])); renderPeers(); }
     else if (m.type === "signal") onSignal(m.from, m.data);
     else if (m.type === "saves") window.PassalisSaves?.sync();
+    else if (m.type === "code") window.PassalisCode?.sync();
   };
   ws.onclose = () => {
     clearInterval(r.ping);
@@ -266,7 +271,7 @@ function setAuth(a, expired) {
   // Les connexions existantes gardent leurs anciens serveurs ICE : on repart de zéro
   for (const c of [...conns.values()]) if (!c.dc || c.dc.readyState !== "open") c.destroy();
   if (expired) toast("Session expirée : reconnecte-toi pour utiliser le relais");
-  updateRelayPill(); renderAccount(); window.PassalisSaves?.onAuth(); window.PassalisVault?.onAuth();
+  updateRelayPill(); renderAccount(); window.PassalisSaves?.onAuth(); window.PassalisVault?.onAuth(); window.PassalisCode?.onAuth();
   if (a) { iceServers(); joinRoom("account"); refreshDevices().then(pollInbox); }
   else { leaveRoom("account"); ls.set("vault", null); myDevices = []; ls.set("myDevices", []); renderMine(); }
 }
@@ -1764,7 +1769,7 @@ async function applySettings() {
 }
 
 /* ================= Onglets ================= */
-const TABS = ["send", "recv", "saved", "vault", "secret", "devices"];
+const TABS = ["send", "recv", "saved", "vault", "code", "secret", "devices"];
 let curTab = ls.get("tab", "send");
 function setTab(t, anim) {
   if (!TABS.includes(t)) t = "send";
@@ -1920,7 +1925,7 @@ setInterval(() => $$("#received .item").forEach((el) => { const e = received.fin
 
 window.__passalis = { me, allPeers, sendFiles, sendText, conns, received,
   getAuth: () => auth, authHeaders, toast, esc, copy, haptic, fmtAgo, setPending, setTab, openAccount, linkify, setAuthExpired: () => setAuth(null, true) };
-window.PassalisSaves?.init(); window.PassalisVault?.init();
+window.PassalisSaves?.init(); window.PassalisVault?.init(); window.PassalisCode?.init();
 { const qs = new URLSearchParams(location.search); const sd = qs.get("send"), tb = qs.get("tab");
   if (tb && TABS.includes(tb)) { history.replaceState(null, "", "/"); setTimeout(() => setTab(tb), 0); }
   if (sd) { history.replaceState(null, "", "/"); setTab("send"); setPending({ text: sd.slice(0, 100000) }); } }
