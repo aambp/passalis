@@ -46,6 +46,28 @@
   ],
   "shortcuts": [
     {
+      "name": "Coffre",
+      "short_name": "Coffre",
+      "url": "/?tab=vault",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Enregistrés",
+      "short_name": "Enregistrés",
+      "url": "/?tab=saved",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "Appairer avec un code",
       "url": "/?pair=1",
       "icons": [
