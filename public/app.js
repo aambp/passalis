@@ -13,8 +13,14 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "3.0.3";
+const APP_VERSION = "3.1.0";
 const NEWS = [
+  { v: "3.1.0", date: "24/12/2026", items: [
+    "📖 Guide des fonctionnalités dans Réglages, avec recherche.",
+    "Coffre : accès d'urgence, lien à usage unique, cartes / documents / Wi-Fi avec QR code, historique des mots de passe, vérification des fuites.",
+    "Coffre : fonctionne hors ligne, se verrouille si sa fenêtre passe en pause, raccourci « Coffre » sur l'icône de l'appli.",
+    "Extension navigateur : remplit tes identifiants depuis le coffre.",
+  ] },
   { v: "3.0.3", date: "24/12/2026", items: [
     "Fini les appareils en double : un appareil n'apparaît qu'une fois, les connexions fantômes disparaissent seules.",
     "Passalis ouvert dans deux fenêtres du même navigateur : seule la dernière reste active.",
@@ -1815,6 +1821,19 @@ function showNews(onlyNew) {
   $("#dlgNews").showModal();
 }
 $("#btnNews").onclick = () => { $("#dlgSettings").close(); showNews(false); };
+$("#btnGuide").onclick = () => { $("#dlgSettings").close(); $("#guideSearch").value = ""; filterGuide(""); $("#dlgGuide").showModal(); };
+function filterGuide(q) {
+  q = q.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const norm = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  let any = false;
+  document.querySelectorAll("#guideBody .gsec").forEach((sec, i) => {
+    let hit = false;
+    sec.querySelectorAll("li").forEach((li) => { const ok = !q || norm(li.textContent + " " + sec.querySelector("summary").textContent).includes(q); li.classList.toggle("hidden", !ok); hit ||= ok; });
+    sec.classList.toggle("hidden", !hit); if (q) sec.open = hit; else sec.open = i === 0; any ||= hit;
+  });
+  $("#guideNone").classList.toggle("hidden", any);
+}
+$("#guideSearch").oninput = (e) => filterGuide(e.target.value);
 $("#btnUpd").onclick = async () => { const b = $("#btnUpd"); b.disabled = true; const f = await checkUpdates(true); b.disabled = false; if (f) { $("#dlgSettings").close(); $("#updBanner").scrollIntoView({ behavior: "smooth" }); } };
 let lastUpdCheck = 0;
 async function checkUpdates(manual = false) {
