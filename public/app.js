@@ -13,8 +13,13 @@ let nativeP = null; const nat = () => (nativeP ??= import("/lib/native.js"));
 if (NATIVE) document.documentElement.classList.add("native");
 
 /* ================= Version et nouveautés ================= */
-const APP_VERSION = "3.2.0";
+const APP_VERSION = "3.3.0";
 const NEWS = [
+  { v: "3.3.0", date: "26/12/2026", items: [
+    "Aucun appareil visible ? Un QR s'affiche sur l'écran Envoyer : scanne-le avec l'autre appareil, il apparaît aussitôt.",
+    "Groupes : invitation par QR, et tu vois qui est en ligne dans chaque groupe.",
+    "Le scanner de QR marche maintenant aussi sur iPhone et dans tous les navigateurs (codes d'appairage et invitations de groupe).",
+  ] },
   { v: "3.2.0", date: "24/12/2026", items: [
     "Nouvel onglet Code & presse-papiers : copie du code sur un appareil (ex. machine virtuelle) et récupère-le sur un autre, sans passer par le mail.",
     "Presse-papiers poussé automatiquement, extraits gardés avec coloration et bouton Copier.",
@@ -212,7 +217,7 @@ function connectRoom(room) {
   ws.onmessage = (ev) => {
     if (ev.data === "pong") return;
     let m; try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.type === "peers") { r.peers = new Map(m.peers.map((p) => [p.id, p])); renderPeers(); }
+    if (m.type === "peers") { r.peers = new Map(m.peers.map((p) => [p.id, p])); renderPeers(); if (room.startsWith("grp:")) renderGroups(); }
     else if (m.type === "signal") onSignal(m.from, m.data);
     else if (m.type === "saves") window.PassalisSaves?.sync();
     else if (m.type === "code") window.PassalisCode?.sync();
@@ -727,6 +732,22 @@ async function notify(title, body) {
   } catch {}
 }
 
+/* ================= Rejoindre en un scan (aucun appareil visible) ================= */
+function ensureMyCode() {
+  if (!myCode) { myCode = genCode(); sessionStorage.setItem("ps-code", myCode); }
+  if (!rooms.has(myCode)) joinRoom(myCode);
+  return myCode;
+}
+function quickJoinHtml() {
+  const c = ensureMyCode(), url = `${location.origin}/?c=${c}`;
+  let img = ""; try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); img = qr.createImgTag(4, 0); } catch {}
+  return `<span class="qj"><span class="qj-qr">${img}</span><span class="qj-txt"><b>Aucun appareil visible ?</b><br>Scanne ce QR avec l'autre appareil (appareil photo), ou tape le code <b class="qj-code">${c.replace(/(\d{3})(\d{3})/, "$1 $2")}</b> dans <i>Appairer</i> : il apparaît aussitôt, même sur un autre réseau.<br><button class="link-btn" id="qjCopy">Copier le lien</button> · <button class="link-btn" id="qjPair">Scanner le QR d'un autre appareil</button></span></span>`;
+}
+function wireQuickJoin() {
+  const c = $("#qjCopy"); if (c) c.onclick = () => copy(`${location.origin}/?c=${myCode}`);
+  const p = $("#qjPair"); if (p) p.onclick = () => { $("#btnPair").click(); if (navigator.mediaDevices?.getUserMedia) setTimeout(() => $("#btnScan").click(), 250); };
+}
+
 /* ================= Rendu des appareils ================= */
 function renderPeers() {
   const box = $("#peers");
@@ -734,7 +755,8 @@ function renderPeers() {
   const n = peers.length;
   $("#hint").innerHTML = n
     ? `Touche un appareil pour lui envoyer quelque chose${n > 1 ? ` · <button class="link-btn" id="btnMulti">Choisir plusieurs</button>` : ""}.`
-    : `Recherche des appareils… Ouvre <b>Passalis</b> sur un autre appareil du même Wi-Fi, ou touche <b>Appairer</b>.`;
+    : (() => { try { return quickJoinHtml(); } catch { return `Recherche des appareils… Ouvre <b>Passalis</b> sur un autre appareil, ou touche <b>Appairer</b>.`; } })();
+  if (!n) try { wireQuickJoin(); } catch {}
   $("#netInfo").textContent = n ? `${n} appareil${n > 1 ? "s" : ""} visible${n > 1 ? "s" : ""}` : "";
   const existing = new Map($$(".peer", box).map((el) => [el.dataset.id, el]));
   peers.forEach((p, i) => {
@@ -1521,9 +1543,14 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 /* ================= Groupes permanents ================= */
 let groups = ls.get("groups", []); // [{id, name}]
+function groupOnline(id) {
+  const r = rooms.get("grp:" + id); if (!r) return [];
+  const m = new Map(); for (const p of r.peers.values()) if (p.uid !== me.uid) m.set(p.uid || p.id, p.name);
+  return [...m.values()];
+}
 function renderGroups() {
   const html = groups.length
-    ? groups.map((g) => `<div class="tr"><span>👥 ${esc(g.name)}</span><span><button class="text-btn" data-ginv="${g.id}">Inviter</button><button class="text-btn danger" data-gleave="${g.id}">Quitter</button></span></div>`).join("")
+    ? groups.map((g) => { const on = groupOnline(g.id); return `<div class="tr grp"><span class="grp-n">👥 ${esc(g.name)}<small class="muted">${on.length ? `🟢 en ligne : ${esc(on.join(", "))}` : "Personne d'autre en ligne pour l'instant"}</small></span><span><button class="text-btn" data-ginv="${g.id}">Inviter</button><button class="text-btn danger" data-gleave="${g.id}">Quitter</button></span></div>`; }).join("")
     : `<span class="muted small">Aucun groupe. Crée-en un pour ta famille ou ton équipe : tout le monde se voit en permanence, sans code.</span>`;
   $("#groupList").innerHTML = html; $("#groupList2").innerHTML = html;
 }
@@ -1540,16 +1567,31 @@ $("#groupForm").onsubmit = (e) => {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
   joinGroup(id, name); $("#groupName").value = "";
   const g = groups.find((x) => x.id === id);
-  if (navigator.share) navigator.share({ title: `Groupe Passalis « ${name} »`, url: groupLink(g) }).catch(() => copy(groupLink(g)));
-  else copy(groupLink(g));
-  toast("Groupe créé — lien d'invitation copié");
+  showGroupInvite(g);
 };
 $("#groupList2").addEventListener("click", (e) => groupClick(e));
 $("#groupList").addEventListener("click", (e) => groupClick(e));
 function groupClick(e) {
   const inv = e.target.dataset.ginv, lv = e.target.dataset.gleave;
-  if (inv) { const g = groups.find((x) => x.id === inv); if (navigator.share) navigator.share({ title: `Groupe Passalis « ${g.name} »`, url: groupLink(g) }).catch(() => copy(groupLink(g))); else copy(groupLink(g)); }
+  if (inv) showGroupInvite(groups.find((x) => x.id === inv));
   if (lv) { groups = groups.filter((x) => x.id !== lv); ls.set("groups", groups); leaveRoom("grp:" + lv); renderGroups(); }
+}
+
+function showGroupInvite(g) {
+  if (!g) return;
+  const url = groupLink(g);
+  let d = $("#dlgGroupInv");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlgGroupInv"; d.className = "sheet"; document.body.appendChild(d); d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); }
+  let img = ""; try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); img = qr.createImgTag(5, 0); } catch {}
+  d.innerHTML = `<div class="grab"></div><h2>Inviter dans « ${esc(g.name)} »</h2>
+    <p class="muted small">Scanne ce QR avec l'appareil à ajouter (appareil photo du téléphone, ou <i>Appairer › Scanner</i>). Il rejoint le groupe et apparaît aussitôt, ensuite pour toujours, même sur un autre réseau.</p>
+    <div class="ginv-qr">${img}</div>
+    <input readonly value="${esc(url)}" onclick="this.select()">
+    <div class="actions"><button class="ghost" data-x>Fermer</button>${navigator.share ? '<button class="ghost" data-sh>Partager</button>' : ""}<button data-cp>Copier le lien</button></div>`;
+  d.querySelector("[data-x]").onclick = () => d.close();
+  d.querySelector("[data-cp]").onclick = () => copy(url);
+  d.querySelector("[data-sh]")?.addEventListener("click", () => navigator.share({ title: `Groupe Passalis « ${g.name} »`, url }).catch(() => {}));
+  d.showModal();
 }
 
 /* ---- Contenu en attente (partage Android, coller) ---- */
@@ -1626,7 +1668,7 @@ $("#btnPair").onclick = () => {
   $("#qr").innerHTML = qr.createImgTag(4, 0);
   $("#btnLeave").classList.toggle("hidden", codeRooms().length === 0);
   renderGroups();
-  $("#btnScan").classList.toggle("hidden", !("BarcodeDetector" in window && navigator.mediaDevices?.getUserMedia));
+  $("#btnScan").classList.toggle("hidden", !navigator.mediaDevices?.getUserMedia);
   $("#dlgPair").showModal();
 };
 $("#btnCopyLink").onclick = () => copy(`${location.origin}/?c=${myCode}`);
@@ -1638,26 +1680,45 @@ function joinCode(c) {
 $("#joinForm").onsubmit = (e) => { e.preventDefault(); const c = $("#joinCode").value.replace(/\D/g, ""); $("#joinCode").value = ""; $("#dlgPair").close(); joinCode(c); };
 $("#btnLeave").onclick = () => { codeRooms().forEach(leaveRoom); myCode = null; sessionStorage.removeItem("ps-code"); $("#dlgPair").close(); toast("Appairage arrêté"); };
 let scanStream = null;
+let jsqrP = null;
+const loadJsQR = () => jsqrP ||= new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "/vendor/jsqr.js"; sc.onload = () => res(window.jsQR); sc.onerror = rej; document.head.appendChild(sc); });
+function handleScanned(raw) {
+  if (!raw) return false;
+  const c = /[?&]c=(\d{6})/.exec(raw);
+  if (c) { stopScan(); $("#dlgPair").close(); haptic(30); joinCode(c[1]); return true; }
+  try {
+    const u = new URL(raw), g = u.searchParams.get("g");
+    if (g && /^[a-z0-9]{12}$/.test(g)) { stopScan(); $("#dlgPair").close(); haptic(30); const n = u.searchParams.get("gn") || "Groupe"; joinGroup(g, n); toast(`Groupe « ${n} » rejoint`); return true; }
+  } catch {}
+  return false;
+}
 $("#btnScan").onclick = async () => {
   const v = $("#scanVideo");
   try {
     scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
     v.srcObject = scanStream; v.classList.remove("hidden"); await v.play();
-    const det = new BarcodeDetector({ formats: ["qr_code"] });
+    $("#btnScan").textContent = "Vise le QR code de l'autre appareil…";
+    let detect;
+    if ("BarcodeDetector" in window) { const det = new BarcodeDetector({ formats: ["qr_code"] }); detect = async () => (await det.detect(v))[0]?.rawValue; }
+    else {
+      const jsQR = await loadJsQR();
+      const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+      detect = async () => {
+        const w = v.videoWidth, h = v.videoHeight; if (!w) return null;
+        const k = Math.min(1, 640 / Math.max(w, h)); cv.width = w * k | 0; cv.height = h * k | 0;
+        cx.drawImage(v, 0, 0, cv.width, cv.height);
+        return jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: "dontInvert" })?.data;
+      };
+    }
     const loop = async () => {
       if (!scanStream) return;
-      try {
-        const codes = await det.detect(v);
-        const raw = codes[0]?.rawValue;
-        const m = raw && /[?&]c=(\d{6})/.exec(raw);
-        if (m) { stopScan(); $("#dlgPair").close(); haptic(30); return joinCode(m[1]); }
-      } catch {}
-      requestAnimationFrame(loop);
+      try { if (handleScanned(await detect())) return; } catch {}
+      setTimeout(loop, 120);
     };
     loop();
-  } catch { toast("Caméra indisponible"); }
+  } catch { toast("Caméra indisponible : autorise l'accès à la caméra pour Passalis"); }
 };
-function stopScan() { scanStream?.getTracks().forEach((t) => t.stop()); scanStream = null; $("#scanVideo").classList.add("hidden"); }
+function stopScan() { scanStream?.getTracks().forEach((t) => t.stop()); scanStream = null; $("#scanVideo").classList.add("hidden"); $("#btnScan").textContent = "Scanner un QR code"; }
 $("#dlgPair").addEventListener("close", stopScan);
 
 /* ================= Compte ================= */
